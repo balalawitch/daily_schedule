@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -373,14 +374,27 @@ private fun WeekHeader(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(date.format(dateFormatter), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.width(10.dp))
-            Text(date.format(weekdayFormatter), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Spacer(Modifier.width(10.dp))
-            if (date == today) Tag("今天", colors.primaryContainer, colors.onPrimaryContainer)
-            Spacer(Modifier.weight(1f))
+            // 右侧按钮不能被挤掉；窄屏放不下时整个隐藏星期（下面的星期条已高亮当天）
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(date.format(dateFormatter), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                Spacer(Modifier.width(10.dp))
+                var weekdayFits by remember { mutableStateOf(true) }
+                Text(
+                    date.format(weekdayFormatter),
+                    Modifier
+                        .weight(1f, fill = false)
+                        .alpha(if (weekdayFits) 1f else 0f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { weekdayFits = !it.hasVisualOverflow },
+                )
+                Spacer(Modifier.width(10.dp))
+                if (date == today) Tag("今天", colors.primaryContainer, colors.onPrimaryContainer)
+            }
             if (date != today) {
-                OutlinedButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("回到今天") }
+                OutlinedButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("今天") }
             }
             ImportEntryButton(onImport)
             IconButton(onClick = onTemplates) {
