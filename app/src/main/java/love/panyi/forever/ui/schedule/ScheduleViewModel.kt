@@ -17,12 +17,16 @@ import love.panyi.forever.data.DayProgress
 import love.panyi.forever.data.Schedule
 import love.panyi.forever.data.ScheduleRecord
 import love.panyi.forever.data.ScheduleRepository
+import love.panyi.forever.data.ScheduleTemplate
+import love.panyi.forever.data.anyOverlap
+import love.panyi.forever.data.builtinTemplate
+import love.panyi.forever.data.renameError
+import love.panyi.forever.data.toSchedules
 import love.panyi.forever.data.TimeBlock
 import love.panyi.forever.data.buildTimeline
 import love.panyi.forever.data.dayProgress
 import love.panyi.forever.data.isDone
 import love.panyi.forever.data.validateSchedule
-import love.panyi.forever.data.weekdayRoutine
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -38,6 +42,14 @@ data class ScheduleUiState(
     val editingBackup: TimeBlock.Free? = null,
     /** 正在补记完成情况的日程。 */
     val editingRecord: Schedule? = null,
+    /** 模板列表，null 表示没打开；下标 0 恒为内置模板，下标 i≥1 对应已存模板第 i-1 个。 */
+    val templates: List<ScheduleTemplate>? = null,
+    /** 正在预览的模板下标。 */
+    val previewIndex: Int? = null,
+    val renaming: Boolean = false,
+    val renameError: String? = null,
+    /** 待显示的 Snackbar 文案。 */
+    val message: String? = null,
 ) {
     val schedules get() = day?.schedules.orEmpty()
     val backups get() = day?.backups.orEmpty()
@@ -91,12 +103,6 @@ class ScheduleViewModel(
     }
 
     fun goToToday() = selectDate(LocalDate.now())
-
-    /** 当天还没有日程时，一键填入平常日作息。 */
-    fun applyRoutine() {
-        val date = state.date
-        viewModelScope.launch { repository.saveSchedules(date, weekdayRoutine()) }
-    }
 
     fun newSchedule() {
         val start = if (state.isToday) state.nowMinute / 60 * 60 else 9 * 60
@@ -167,5 +173,75 @@ class ScheduleViewModel(
         val date = state.date
         val records = state.records + (id to record)
         viewModelScope.launch { repository.saveRecords(date, records) }
+    }
+
+    fun openTemplates() {
+        viewModelScope.launch {
+            val list = listOf(builtinTemplate()) + repository.loadTemplates()
+            _uiState.update { it.copy(templates = list) }
+        }
+    }
+
+    fun closeTemplates() = _uiState.update {
+        it.copy(templates = null, previewIndex = null, renaming = false, renameError = null)
+    }
+
+    fun previewTemplate(index: Int) = _uiState.update { it.copy(previewIndex = index) }
+
+    fun closePreview() = _uiState.update { it.copy(previewIndex = null, renaming = false, renameError = null) }
+
+    /** 把预览中的模板整天替换到当前日期，完成记录一起清空（旧 id 已失效），后备活动不动。 */
+    fun applyTemplate() {
+        val template = previewing() ?: return
+        val schedules = template.toSchedules(System.currentTimeMillis())
+        if (anyOverlap(schedules)) {
+            _uiState.update { it.copy(message = "模板里有时间重叠，无法套用") }
+            return
+        }
+        val date = state.date
+        closeTemplates()
+        _uiState.update { it.copy(message = "已套用「${template.name}」到 ${date.monthValue}月${date.dayOfMonth}日") }
+        viewModelScope.launch {
+            repository.saveSchedules(date, schedules)
+            repository.saveRecords(date, emptyMap())
+        }
+    }
+
+    fun startRename() = _uiState.update { it.copy(renaming = true, renameError = null) }
+
+    fun cancelRename() = _uiState.update { it.copy(renaming = false, renameError = null) }
+
+    fun renameTemplate(name: String) {
+        val index = state.previewIndex?.takeIf { it > 0 } ?: return
+        val saved = savedTemplates()
+        val current = saved[index - 1]
+        val error = renameError(name, current.name, saved.mapTo(mutableSetOf()) { it.name })
+        if (error != null) {
+            _uiState.update { it.copy(renameError = error) }
+            return
+        }
+        val updated = saved.toMutableList().also { it[index - 1] = current.copy(name = name.trim()) }
+        writeTemplates(updated)
+        _uiState.update { it.copy(renaming = false, renameError = null) }
+    }
+
+    fun deleteTemplate() {
+        val index = state.previewIndex?.takeIf { it > 0 } ?: return
+        val saved = savedTemplates()
+        val name = saved[index - 1].name
+        writeTemplates(saved.filterIndexed { i, _ -> i != index - 1 })
+        _uiState.update { it.copy(previewIndex = null, message = "已删除「$name」") }
+    }
+
+    fun messageShown() = _uiState.update { it.copy(message = null) }
+
+    private fun previewing() = state.previewIndex?.let { state.templates?.getOrNull(it) }
+
+    /** 已存模板（去掉下标 0 的内置模板）。 */
+    private fun savedTemplates() = state.templates.orEmpty().drop(1)
+
+    private fun writeTemplates(saved: List<ScheduleTemplate>) {
+        _uiState.update { it.copy(templates = listOf(builtinTemplate()) + saved) }
+        viewModelScope.launch { repository.saveTemplates(saved) }
     }
 }

@@ -20,6 +20,7 @@ import love.panyi.forever.data.Schedule
 import love.panyi.forever.data.ScheduleGenerator
 import love.panyi.forever.data.ScheduleRepository
 import love.panyi.forever.data.ScheduleTemplate
+import love.panyi.forever.data.ROUTINE_NAME
 import love.panyi.forever.data.uniqueName
 import love.panyi.forever.data.validateSchedule
 
@@ -194,7 +195,7 @@ class ImportViewModel(
         if (saveJob?.isActive == true) return
         saveJob = viewModelScope.launch {
             val existing = repository.loadTemplates()
-            val taken = existing.mapTo(mutableSetOf()) { it.name }
+            val taken = existing.mapTo(mutableSetOf(ROUTINE_NAME)) { it.name }
             val added = preview.map { t ->
                 val name = uniqueName(t.name, taken)
                 taken += name

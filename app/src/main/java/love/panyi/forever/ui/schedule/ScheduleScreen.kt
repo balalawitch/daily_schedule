@@ -206,7 +206,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
                     LazyColumn(state = listState, contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp)) {
                         if (compactHeight) item("header") { header() }
                         if (!loaded) return@LazyColumn
-                        if (state.schedules.isEmpty()) item("empty") { EmptyDay(onApply = viewModel::applyRoutine) }
+                        if (state.schedules.isEmpty()) item("empty") { EmptyDay(onApply = viewModel::openTemplates) }
 
                         if (progress == null) {
                             items(state.timeline, key = { "b${it.start}" }) { row(it) }
