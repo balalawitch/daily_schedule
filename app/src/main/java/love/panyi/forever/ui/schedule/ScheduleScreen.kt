@@ -35,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -84,7 +87,7 @@ private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleScreen(viewModel: ScheduleViewModel) {
+fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val loaded = state.day != null
     // 今天且有日程时才有此刻卡
@@ -92,6 +95,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel) {
     var pickingDate by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     // 停在此刻时展开；一拖动列表就缩回时间轴里的一行
     var expanded by remember(state.date) { mutableStateOf(true) }
 
@@ -176,10 +180,13 @@ fun ScheduleScreen(viewModel: ScheduleViewModel) {
             onSelect = viewModel::selectDate,
             onToday = viewModel::goToToday,
             onPickDate = { pickingDate = true },
+            onImport = importViewModel::open,
+            onTemplates = viewModel::openTemplates,
         )
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = viewModel::newSchedule,
@@ -201,7 +208,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel) {
                     LazyColumn(state = listState, contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp)) {
                         if (compactHeight) item("header") { header() }
                         if (!loaded) return@LazyColumn
-                        if (state.schedules.isEmpty()) item("empty") { EmptyDay(onApply = viewModel::applyRoutine) }
+                        if (state.schedules.isEmpty()) item("empty") { EmptyDay(onApply = viewModel::openTemplates) }
 
                         if (progress == null) {
                             items(state.timeline, key = { "b${it.start}" }) { row(it) }
@@ -323,6 +330,16 @@ fun ScheduleScreen(viewModel: ScheduleViewModel) {
             onDismiss = viewModel::dismissDialog,
         )
     }
+
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
+
+    TemplateScreen(state, viewModel)
+    ImportScreen(importViewModel, snackbar)
 }
 
 /** 时长：35 分钟 / 1 小时 / 7 小时 35 分钟。 */
@@ -351,18 +368,37 @@ private fun WeekHeader(
     onSelect: (LocalDate) -> Unit,
     onToday: () -> Unit,
     onPickDate: () -> Unit,
+    onImport: () -> Unit,
+    onTemplates: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(date.format(dateFormatter), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.width(10.dp))
-            Text(date.format(weekdayFormatter), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Spacer(Modifier.width(10.dp))
-            if (date == today) Tag("今天", colors.primaryContainer, colors.onPrimaryContainer)
-            Spacer(Modifier.weight(1f))
+            // 右侧按钮不能被挤掉；窄屏放不下时整个隐藏星期（下面的星期条已高亮当天）
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(date.format(dateFormatter), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                Spacer(Modifier.width(10.dp))
+                var weekdayFits by remember { mutableStateOf(true) }
+                Text(
+                    date.format(weekdayFormatter),
+                    Modifier
+                        .weight(1f, fill = false)
+                        .alpha(if (weekdayFits) 1f else 0f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { weekdayFits = !it.hasVisualOverflow },
+                )
+                Spacer(Modifier.width(10.dp))
+                if (date == today) Tag("今天", colors.primaryContainer, colors.onPrimaryContainer)
+            }
             if (date != today) {
-                OutlinedButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("回到今天") }
+                OutlinedButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("今天") }
+            }
+            ImportEntryButton(onImport)
+            IconButton(onClick = onTemplates) {
+                Icon(LineIcons.Template, contentDescription = "模板", tint = colors.onSurfaceVariant)
             }
             IconButton(onClick = onPickDate) {
                 Icon(LineIcons.Calendar, contentDescription = "选择日期", tint = colors.onSurfaceVariant)
@@ -402,7 +438,7 @@ private fun WeekHeader(
 }
 
 @Composable
-private fun Tag(text: String, container: Color, content: Color) {
+internal fun Tag(text: String, container: Color, content: Color) {
     Text(
         text,
         Modifier
@@ -425,13 +461,13 @@ private fun EmptyDay(onApply: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("这天还没有日程", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "先套用平常日作息，再按需要改。",
+                    "先套用一个模板，再按需要改。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Button(onClick = onApply) { Text("套用作息") }
+            Button(onClick = onApply) { Text("套用模板") }
         }
     }
 }
@@ -495,6 +531,18 @@ private fun NowCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(parts.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     parts.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+                    if (current.description.isNotEmpty()) {
+                        // 说明默认只显示 4 行，点击展开 / 收起
+                        var expanded by remember(current.id) { mutableStateOf(false) }
+                        Text(
+                            current.description,
+                            Modifier.clickable { expanded = !expanded },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onPrimary,
+                            maxLines = if (expanded) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 val fraction = (nowMinute - current.start).toFloat() / (current.end - current.start)
                 Box(
@@ -758,7 +806,7 @@ private fun TitleLine(name: String, timed: Boolean, weight: FontWeight) {
 }
 
 @Composable
-private fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, onClick: () -> Unit) {
+internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val minutes = block.end - block.start
     Row(
@@ -781,13 +829,7 @@ private fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: Sc
 
             block is TimeBlock.Busy -> {
                 val parts = splitTitle(block.schedule.title)
-                Surface(
-                    onClick = onClick,
-                    modifier = blockModifier.heightIn(min = blockHeight(minutes)),
-                    shape = shape,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                ) {
+                val content: @Composable () -> Unit = {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Column(Modifier.weight(1f)) {
                             TitleLine(parts.name, parts.timed, FontWeight.Medium)
@@ -800,9 +842,25 @@ private fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: Sc
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if (showDescription && block.schedule.description.isNotBlank()) {
+                                Text(
+                                    block.schedule.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         Text(duration(minutes), style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                val busyModifier = blockModifier.heightIn(min = blockHeight(minutes))
+                // 不可点时不用带 onClick 的 Surface，读屏不会把它当按钮
+                if (clickable) {
+                    Surface(onClick, busyModifier, shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, content = content)
+                } else {
+                    Surface(busyModifier, shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, content = content)
                 }
             }
 
@@ -830,7 +888,7 @@ private fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: Sc
                             style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
                         )
                     }
-                    .clickable(onClick = onClick)
+                    .then(if (readOnly) Modifier else Modifier.clickable(onClick = onClick))
                     .padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -840,7 +898,7 @@ private fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: Sc
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
-                ActionHint("＋ 后备活动")
+                if (!readOnly) ActionHint("＋ 后备活动")
             }
         }
     }

@@ -3,7 +3,47 @@ package love.panyi.forever.data
 const val DAY_MINUTES = 24 * 60
 
 /** 一条日程，start/end 为当天的分钟数，[start, end)。 */
-data class Schedule(val id: Long, val start: Int, val end: Int, val title: String)
+data class Schedule(val id: Long, val start: Int, val end: Int, val title: String, val description: String = "")
+
+/** 一份命名的日程模板（AI 导入的结果）。 */
+data class ScheduleTemplate(val name: String, val items: List<Schedule>)
+
+/** 模板重名时加后缀「 (2)」「 (3)」……，不重名则原样返回。 */
+fun uniqueName(name: String, taken: Set<String>): String {
+    if (name !in taken) return name
+    var n = 2
+    while ("$name ($n)" in taken) n++
+    return "$name ($n)"
+}
+
+/** 内置模板的名字；内置模板不能改名、删除，其他模板也不能叫这个名字。 */
+const val ROUTINE_NAME = "平常日作息"
+
+fun builtinTemplate() = ScheduleTemplate(ROUTINE_NAME, weekdayRoutine())
+
+/** 套用到某天：按开始时间排序，第 i 条 id 为 base + i。 */
+fun ScheduleTemplate.toSchedules(base: Long): List<Schedule> =
+    items.sortedBy { it.start }.mapIndexed { i, s -> s.copy(id = base + i) }
+
+/** 列表里的摘要：「21 项 · 07:10–21:30」，没有条目时「0 项」。 */
+fun ScheduleTemplate.summary(): String {
+    if (items.isEmpty()) return "0 项"
+    return "${items.size} 项 · ${formatMinute(items.minOf { it.start })}–${formatMinute(items.maxOf { it.end })}"
+}
+
+fun anyOverlap(schedules: List<Schedule>): Boolean =
+    schedules.sortedBy { it.start }.zipWithNext().any { (prev, next) -> next.start < prev.end }
+
+/** 改名校验：current 是模板现在的名字，taken 是已存模板的名字（可含 current）。 */
+fun renameError(name: String, current: String, taken: Set<String>): String? {
+    val n = name.trim()
+    return when {
+        n.isEmpty() -> "名称不能为空"
+        n == current -> null
+        n in taken || n == ROUTINE_NAME -> "已有同名模板"
+        else -> null
+    }
+}
 
 /** 时间轴上的一个区块：日程块或空闲块。 */
 sealed interface TimeBlock {
@@ -40,6 +80,14 @@ fun buildTimeline(schedules: List<Schedule>): List<TimeBlock> {
 
 fun hasOverlap(schedules: List<Schedule>, start: Int, end: Int, ignoreId: Long? = null) =
     schedules.any { it.id != ignoreId && start < it.end && it.start < end }
+
+/** 保存日程前的校验，返回错误文案；通过则为 null。[others] 里与 [s] 同 id 的日程不算重叠（编辑自己）。 */
+fun validateSchedule(s: Schedule, others: List<Schedule>): String? = when {
+    s.title.isBlank() -> "请填写标题"
+    s.end <= s.start -> "结束时间需晚于开始时间"
+    hasOverlap(others, s.start, s.end, ignoreId = s.id) -> "与已有日程时间重叠"
+    else -> null
+}
 
 fun formatMinute(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
