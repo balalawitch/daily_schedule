@@ -15,6 +15,7 @@ object LineIcons {
     val Calendar = icon("Calendar", "M6 5h12a2.5 2.5 0 0 1 2.5 2.5v10A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-10A2.5 2.5 0 0 1 6 5ZM3.5 10h17M8 3v4M16 3v4")
     val Clock = icon("Clock", "M12 5a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM12 9v4l2.5 2M9 2h6")
     val ChevronUp = icon("ChevronUp", "m18 15-6-6-6 6")
+    val Template = icon("Template", "M7 4h10a2 2 0 0 1 2 2v14H5V6a2 2 0 0 1 2-2ZM9 9h6M9 13h6M9 17h3")
     val ChevronDown = icon("ChevronDown", "m6 9 6 6 6-6")
 
     private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

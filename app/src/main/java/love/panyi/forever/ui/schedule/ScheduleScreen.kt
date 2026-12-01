@@ -180,6 +180,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
             onToday = viewModel::goToToday,
             onPickDate = { pickingDate = true },
             onImport = importViewModel::open,
+            onTemplates = viewModel::openTemplates,
         )
     }
 
@@ -329,6 +330,14 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
         )
     }
 
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
+
+    TemplateScreen(state, viewModel)
     ImportScreen(importViewModel, snackbar)
 }
 
@@ -359,6 +368,7 @@ private fun WeekHeader(
     onToday: () -> Unit,
     onPickDate: () -> Unit,
     onImport: () -> Unit,
+    onTemplates: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -373,6 +383,9 @@ private fun WeekHeader(
                 OutlinedButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("回到今天") }
             }
             ImportEntryButton(onImport)
+            IconButton(onClick = onTemplates) {
+                Icon(LineIcons.Template, contentDescription = "模板", tint = colors.onSurfaceVariant)
+            }
             IconButton(onClick = onPickDate) {
                 Icon(LineIcons.Calendar, contentDescription = "选择日期", tint = colors.onSurfaceVariant)
             }
@@ -411,7 +424,7 @@ private fun WeekHeader(
 }
 
 @Composable
-private fun Tag(text: String, container: Color, content: Color) {
+internal fun Tag(text: String, container: Color, content: Color) {
     Text(
         text,
         Modifier
@@ -434,13 +447,13 @@ private fun EmptyDay(onApply: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("这天还没有日程", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "先套用平常日作息，再按需要改。",
+                    "先套用一个模板，再按需要改。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Button(onClick = onApply) { Text("套用作息") }
+            Button(onClick = onApply) { Text("套用模板") }
         }
     }
 }
@@ -779,7 +792,7 @@ private fun TitleLine(name: String, timed: Boolean, weight: FontWeight) {
 }
 
 @Composable
-internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false) {
+internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val minutes = block.end - block.start
     Row(
@@ -802,13 +815,7 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
 
             block is TimeBlock.Busy -> {
                 val parts = splitTitle(block.schedule.title)
-                Surface(
-                    onClick = onClick,
-                    modifier = blockModifier.heightIn(min = blockHeight(minutes)),
-                    shape = shape,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                ) {
+                val content: @Composable () -> Unit = {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Column(Modifier.weight(1f)) {
                             TitleLine(parts.name, parts.timed, FontWeight.Medium)
@@ -833,6 +840,13 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
                         }
                         Text(duration(minutes), style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                val busyModifier = blockModifier.heightIn(min = blockHeight(minutes))
+                // 不可点时不用带 onClick 的 Surface，读屏不会把它当按钮
+                if (clickable) {
+                    Surface(onClick, busyModifier, shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, content = content)
+                } else {
+                    Surface(busyModifier, shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, content = content)
                 }
             }
 

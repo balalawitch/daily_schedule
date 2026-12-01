@@ -195,7 +195,9 @@ class ScheduleViewModel(
         val template = previewing() ?: return
         val schedules = template.toSchedules(System.currentTimeMillis())
         if (anyOverlap(schedules)) {
-            _uiState.update { it.copy(message = "模板里有时间重叠，无法套用") }
+            // 先关掉模板界面，Snackbar 才不会被全屏预览挡住
+            closeTemplates()
+            _uiState.update { it.copy(message = "「${template.name}」里有时间重叠，无法套用") }
             return
         }
         val date = state.date
@@ -228,9 +230,9 @@ class ScheduleViewModel(
     fun deleteTemplate() {
         val index = state.previewIndex?.takeIf { it > 0 } ?: return
         val saved = savedTemplates()
-        val name = saved[index - 1].name
         writeTemplates(saved.filterIndexed { i, _ -> i != index - 1 })
-        _uiState.update { it.copy(previewIndex = null, message = "已删除「$name」") }
+        // 回到列表，模板从列表里消失就是反馈（Snackbar 会被列表面板挡住）
+        _uiState.update { it.copy(previewIndex = null) }
     }
 
     fun messageShown() = _uiState.update { it.copy(message = null) }
