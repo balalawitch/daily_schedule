@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import love.panyi.forever.ui.diet.DietScreen
 import love.panyi.forever.ui.diet.DietViewModel
+import love.panyi.forever.ui.diet.weekOf
 import love.panyi.forever.ui.schedule.ImportScreen
 import love.panyi.forever.ui.schedule.ImportViewModel
 import love.panyi.forever.ui.schedule.LineIcons
@@ -66,11 +67,11 @@ fun MainScreen(scheduleViewModel: ScheduleViewModel, dietViewModel: DietViewMode
             if (tab == TAB_SCHEDULE) {
                 ScheduleScreen(scheduleViewModel, importViewModel, snackbar, onOpenDiet = { tab = TAB_DIET })
             } else {
-                DietScreen(state, scheduleViewModel, dietViewModel, onImport = {})
+                DietScreen(state, scheduleViewModel, dietViewModel, onImport = { importViewModel.openMeals(weekOf(state.date).first()) })
             }
         }
     }
 
     ProfileScreen(state, scheduleViewModel)
-    ImportScreen(importViewModel, snackbar)
+    ImportScreen(importViewModel, snackbar, state.activeProfile)
 }

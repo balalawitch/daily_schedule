@@ -58,6 +58,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import love.panyi.forever.data.AiEngine
 import love.panyi.forever.data.CloudConfig
+import love.panyi.forever.data.Profile
+import love.panyi.forever.ui.diet.MealImportPreview
+import love.panyi.forever.ui.diet.PreviewMealDialog
 import love.panyi.forever.data.Schedule
 import love.panyi.forever.data.ScheduleTemplate
 import love.panyi.forever.data.TimeBlock
@@ -67,11 +70,14 @@ private const val MAX_INPUT = 2000
 
 /** AI 导入的全部界面：输入面板、设置面板、预览、Snackbar 提示。 */
 @Composable
-fun ImportScreen(viewModel: ImportViewModel, snackbar: SnackbarHostState) {
+fun ImportScreen(viewModel: ImportViewModel, snackbar: SnackbarHostState, profile: Profile?) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    // 输入的文字留在这一层：生成成功后面板关闭、重新生成或预览关闭后再打开时仍在
-    var text by rememberSaveable { mutableStateOf("") }
+    // 输入的文字留在这一层：生成成功后面板关闭、重新生成或预览关闭后再打开时仍在；日程与周食谱各留一份
+    var scheduleText by rememberSaveable { mutableStateOf("") }
+    var mealText by rememberSaveable { mutableStateOf("") }
     var truncated by rememberSaveable { mutableStateOf(false) }
+    val meals = state.mode == ImportMode.MEALS
+    val text = if (meals) mealText else scheduleText
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -86,8 +92,10 @@ fun ImportScreen(viewModel: ImportViewModel, snackbar: SnackbarHostState) {
             truncated = truncated,
             onTextChange = {
                 truncated = it.length > MAX_INPUT || (truncated && it.length >= MAX_INPUT)
-                text = it.take(MAX_INPUT)
+                if (meals) mealText = it.take(MAX_INPUT) else scheduleText = it.take(MAX_INPUT)
             },
+            title = if (meals) "导入一周食谱" else "用一段话生成日程",
+            placeholder = if (meals) "粘贴幼儿园 / 食堂 / 家里的一周菜单" else "例如：早上 7 点起床，8 点到 12 点上课，午饭后午休到 2 点……",
             engineLabel = if (state.ready) "云端 API · ${state.cloud.model.trim()}" else "未配置",
             ready = state.ready,
             generating = state.generating,
@@ -112,6 +120,30 @@ fun ImportScreen(viewModel: ImportViewModel, snackbar: SnackbarHostState) {
             },
             onDismiss = viewModel::closeSettings,
         )
+    }
+
+    state.mealPreview?.let { plan ->
+        MealImportPreview(
+            plan = plan,
+            tab = state.mealTab,
+            kept = state.kept,
+            weekStart = state.weekStart,
+            profile = profile,
+            onSelectTab = viewModel::selectMealTab,
+            onMealClick = viewModel::editPreviewMeal,
+            onRegenerate = viewModel::regenerate,
+            onSave = viewModel::saveWeekMeals,
+            onClose = viewModel::closeMealPreview,
+        )
+        state.editingMeal?.let { meal ->
+            PreviewMealDialog(
+                meal = meal,
+                error = state.mealError,
+                onSave = viewModel::savePreviewMeal,
+                onDelete = viewModel::deletePreviewMeal,
+                onDismiss = viewModel::dismissPreviewMeal,
+            )
+        }
     }
 
     state.preview?.let { groups ->
@@ -142,6 +174,8 @@ private fun ImportInputSheet(
     text: String,
     truncated: Boolean,
     onTextChange: (String) -> Unit,
+    title: String,
+    placeholder: String,
     engineLabel: String,
     ready: Boolean,
     generating: Boolean,
@@ -163,7 +197,7 @@ private fun ImportInputSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("用一段话生成日程", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
@@ -172,7 +206,7 @@ private fun ImportInputSheet(
                 minLines = 6,
                 // 长文本在框内滚动，不把字数和按钮挤出屏幕
                 maxLines = 10,
-                placeholder = { Text("例如：早上 7 点起床，8 点到 12 点上课，午饭后午休到 2 点……") },
+                placeholder = { Text(placeholder) },
                 supportingText = {
                     val counter = "${text.length} / $MAX_INPUT"
                     Text(
