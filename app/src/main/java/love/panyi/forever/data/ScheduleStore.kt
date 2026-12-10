@@ -8,9 +8,13 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.time.LocalDate
 
-/** 按日期把日程、后备活动和完成记录以 JSON 存进 SharedPreferences。 */
-class ScheduleStore(context: Context) : ScheduleRepository {
-    private val prefs = context.getSharedPreferences("schedule", Context.MODE_PRIVATE)
+/** 按日期把日程、后备活动和完成记录以 JSON 存进 SharedPreferences；每个成员一个文件（见 [schedulePrefsName]）。 */
+class ScheduleStore(context: Context, profileId: String) : ScheduleRepository {
+    private val context = context.applicationContext
+    private var prefs = open(profileId)
+
+    private fun open(profileId: String) =
+        context.getSharedPreferences(schedulePrefsName(profileId), Context.MODE_PRIVATE)
 
     /** 每次写入 +1，驱动 observeDay 重新读取。 */
     private val version = MutableStateFlow(0)
@@ -51,5 +55,16 @@ class ScheduleStore(context: Context) : ScheduleRepository {
 
     override suspend fun saveTemplates(templates: List<ScheduleTemplate>) {
         prefs.edit().putString("templates", templatesToJson(templates)).apply()
+    }
+
+    override fun switchTo(profileId: String) {
+        prefs = open(profileId)
+        version.update { it + 1 }
+    }
+
+    override fun deleteProfileData(profileId: String) {
+        // 先同步清空，刷掉还没落盘的 apply()，免得文件被重新写出来
+        open(profileId).edit().clear().commit()
+        context.deleteSharedPreferences(schedulePrefsName(profileId))
     }
 }

@@ -20,4 +20,10 @@ interface ScheduleRepository {
     /** 已保存的日程模板；没有 Flow 观察它们，每次用到时重新读取。 */
     suspend fun loadTemplates(): List<ScheduleTemplate>
     suspend fun saveTemplates(templates: List<ScheduleTemplate>)
+
+    /** 换成该成员的数据并让 observeDay 重新发射。只能由 ScheduleViewModel.switchProfile 调用。 */
+    fun switchTo(profileId: String)
+
+    /** 删除该成员的全部数据。只能由 ScheduleViewModel.deleteProfile 在切走之后调用。 */
+    fun deleteProfileData(profileId: String)
 }
