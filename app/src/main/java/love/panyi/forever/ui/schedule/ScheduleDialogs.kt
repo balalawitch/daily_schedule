@@ -45,6 +45,7 @@ import love.panyi.forever.data.Schedule
 import love.panyi.forever.data.ScheduleRecord
 import love.panyi.forever.data.TimeBlock
 import love.panyi.forever.data.formatMinute
+import love.panyi.forever.data.isSkipped
 import love.panyi.forever.data.splitTitle
 
 @Composable
@@ -53,7 +54,9 @@ internal fun ScheduleDialog(
     error: String?,
     onSave: (Schedule) -> Unit,
     onDelete: (() -> Unit)?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** 只有等待完成 / 进行中的日程才传入。 */
+    onSkip: (() -> Unit)? = null,
 ) {
     var title by remember { mutableStateOf(initial.title) }
     var description by remember { mutableStateOf(initial.description) }
@@ -90,6 +93,7 @@ internal fun ScheduleDialog(
         dismissButton = {
             Row {
                 onDelete?.let { TextButton(onClick = it) { Text("删除", color = MaterialTheme.colorScheme.error) } }
+                onSkip?.let { TextButton(onClick = it) { Text("跳过") } }
                 TextButton(onClick = onDismiss) { Text("取消") }
             }
         }
@@ -140,20 +144,25 @@ internal fun BackupDialog(block: TimeBlock.Free, initial: String, onSave: (Strin
     )
 }
 
-/** 补记一条已完成日程：实际时间、完成情况、记一笔。没有记录时按计划预填。 */
+/**
+ * 补记一条已完成 / 已跳过的日程：实际时间、完成情况、记一笔。没有记录时按计划预填。
+ * 提前跳过（还没到结束时间）的项不显示实际时间和完成情况，免得把还没发生的事标成完成。
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun RecordSheet(
     schedule: Schedule,
     record: ScheduleRecord?,
+    passed: Boolean,
     onSave: (ScheduleRecord) -> Unit,
-    onReopen: () -> Unit,
+    onUnskip: (() -> Unit)?,
     onEditPlan: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val initial = record?.takeIf { it.status != Completion.UNDONE }
-        ?: ScheduleRecord(Completion.ON_TIME, schedule.start, schedule.end)
+    val initial = record ?: ScheduleRecord(Completion.ON_TIME, schedule.start, schedule.end)
+    val skipped = isSkipped(record)
+    val early = skipped && !passed
     var start by rememberSaveable { mutableIntStateOf(initial.actualStart) }
     var end by rememberSaveable { mutableIntStateOf(initial.actualEnd) }
     var status by rememberSaveable { mutableStateOf(initial.status) }
@@ -175,7 +184,7 @@ internal fun RecordSheet(
                     Text(parts.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.width(8.dp))
                     Surface(shape = RoundedCornerShape(50), color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceVariant) {
-                        Text("已完成", Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelMedium)
+                        Text(if (skipped) "已跳过" else "已完成", Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 Text(
@@ -185,7 +194,7 @@ internal fun RecordSheet(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!early) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("实际时间", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TimeTile("开始", start, Modifier.weight(1f)) { picking = "start" }
@@ -206,11 +215,11 @@ internal fun RecordSheet(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!early) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("完成情况", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (option in Completion.entries - Completion.UNDONE) {
-                        // 按时、提前用蓝色；超时、没做用杏橙提醒
+                        // 按时、提前用蓝色；超时、已跳过用杏橙提醒
                         val warn = option == Completion.OVERTIME || option == Completion.SKIPPED
                         FilterChip(
                             selected = status == option,
@@ -239,7 +248,7 @@ internal fun RecordSheet(
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onReopen) { Text("改回未完成") }
+                onUnskip?.let { TextButton(onClick = it) { Text("撤销跳过") } }
                 TextButton(onClick = onEditPlan) { Text("修改计划") }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = { onSave(ScheduleRecord(status, start, end, note)) }, enabled = end > start) { Text("保存") }

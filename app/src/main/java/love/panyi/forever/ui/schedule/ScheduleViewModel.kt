@@ -26,6 +26,7 @@ import love.panyi.forever.data.TimeBlock
 import love.panyi.forever.data.buildTimeline
 import love.panyi.forever.data.dayProgress
 import love.panyi.forever.data.isDone
+import love.panyi.forever.data.isSkipped
 import love.panyi.forever.data.validateSchedule
 import java.time.LocalDate
 import java.time.LocalTime
@@ -62,8 +63,12 @@ data class ScheduleUiState(
     val progress: DayProgress? = if (isToday) dayProgress(schedules, records, nowMinute) else null
 
     /** 比今天早的日期整天算已过去；今天按结束时间判断。 */
-    fun isDone(s: Schedule) =
-        isDone(records[s.id], date < today || (date == today && s.end <= nowMinute))
+    fun isPassed(s: Schedule) = date < today || (date == today && s.end <= nowMinute)
+
+    /** 已处理过（完成或跳过），或没有记录但时间已过。 */
+    fun isDone(s: Schedule) = isDone(records[s.id], isPassed(s))
+
+    fun isSkipped(s: Schedule) = isSkipped(records[s.id])
 }
 
 private const val KEY_DATE = "date"
@@ -162,11 +167,18 @@ class ScheduleViewModel(
         writeRecord(id, record.copy(note = record.note.trim()))
     }
 
-    /** 改回未完成：到点也不会再自动算完成。 */
-    fun reopenRecord() {
-        val s = state.editingRecord ?: return
+    /** 跳过：记为 SKIPPED，时间按计划。 */
+    fun skip(schedule: Schedule) {
         dismissDialog()
-        writeRecord(s.id, ScheduleRecord(Completion.UNDONE, s.start, s.end))
+        writeRecord(schedule.id, ScheduleRecord(Completion.SKIPPED, schedule.start, schedule.end))
+    }
+
+    /** 撤销跳过：删掉记录，状态按时间自然回落。 */
+    fun unskip(schedule: Schedule) {
+        val date = state.date
+        val records = state.records - schedule.id
+        dismissDialog()
+        viewModelScope.launch { repository.saveRecords(date, records) }
     }
 
     private fun writeRecord(id: Long, record: ScheduleRecord) {

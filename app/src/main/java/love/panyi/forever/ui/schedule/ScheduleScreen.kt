@@ -307,7 +307,11 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
             error = state.scheduleError,
             onSave = viewModel::saveSchedule,
             onDelete = if (initial.id == 0L) null else viewModel::deleteSchedule,
-            onDismiss = viewModel::dismissDialog
+            onDismiss = viewModel::dismissDialog,
+            // 只给等待完成 / 进行中的日程：新建的、有记录的、已过的（含从「修改计划」进来的）都不显示
+            onSkip = if (initial.id != 0L && state.records[initial.id] == null && !state.isPassed(initial)) {
+                { viewModel.skip(initial) }
+            } else null,
         )
     }
 
@@ -324,8 +328,9 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
         RecordSheet(
             schedule = s,
             record = state.records[s.id],
+            passed = state.isPassed(s),
             onSave = viewModel::saveRecord,
-            onReopen = viewModel::reopenRecord,
+            onUnskip = if (state.isSkipped(s)) { { viewModel.unskip(s) } } else null,
             onEditPlan = { viewModel.editSchedule(s) },
             onDismiss = viewModel::dismissDialog,
         )
