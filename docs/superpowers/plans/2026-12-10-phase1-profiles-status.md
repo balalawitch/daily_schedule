@@ -32,7 +32,7 @@ UI 任务的编译验证：`.\gradlew.bat assembleDebug` 成功（`BUILD SUCCESS
 
 ## Review Focus
 
-1. **切换成员瞬间的错乱**：切换后界面不得出现上一个成员的数据，任何写入不得落到错误成员的文件。期望：`switchProfile` 先 `switchTo`、再存 `active`、同一次 `update` 里置 `day = null`（Task 6 的代码检查项 + Task 8 手动验收）。
+1. **切换成员瞬间的错乱**：切换后界面不得出现上一个成员的数据，任何写入不得落到错误成员的文件。期望：`switchProfile` 先置 `day = null`、再 `switchTo`、最后存 `active`（最终审查修正：`Main.immediate` 下 `switchTo` 会同步触发重新发射，置空放在后面会把新数据盖成 null）（Task 6 的代码检查项 + Task 8 手动验收）。
 2. **删除当前成员**：删除后不得读写已删文件、不得把文件重新建出来。期望：先改列表并切走，最后才 `deleteProfileData`（Task 6 顺序检查 + Task 8 验收）。
 3. **提前跳过的项**：还没到结束时间就跳过的项，补记面板不显示完成情况与实际时间；时间过后再打开则显示（Task 2 手动检查）。
 4. **长名字与窄屏**：10 个字的成员名在 360dp 下胶囊单行省略、不挤掉任何按钮；统计栏四格不换行（Task 3、Task 7 手动检查）。
@@ -333,9 +333,9 @@ git commit -m "feat: profile store and per-profile schedule prefs"
 
 ```kotlin
 if (id == state.activeProfileId) return closeProfiles()
-repository.switchTo(id)
-profileRepository.saveActive(id)
 _uiState.update { it.copy(activeProfileId = id, day = null, profilesOpen = false, editingProfile = null, profileError = null) }
+repository.switchTo(id)          // 最终审查修正：必须在置空之后
+profileRepository.saveActive(id)
 ```
 
 日期（`SavedStateHandle`）不变。

@@ -147,6 +147,7 @@ class ScheduleViewModel(
     }
 
     fun saveSchedule(s: Schedule) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val error = validateSchedule(s, state.schedules)
         if (error != null) {
             _uiState.update { it.copy(scheduleError = error) }
@@ -157,6 +158,7 @@ class ScheduleViewModel(
     }
 
     fun deleteSchedule() {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val id = state.editingSchedule?.id ?: return
         val date = state.date
         val records = state.records - id
@@ -171,6 +173,7 @@ class ScheduleViewModel(
     }
 
     fun saveBackup(text: String) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val block = state.editingBackup ?: return
         val date = state.date
         val backups = if (text.isBlank()) state.backups - block.start else state.backups + (block.start to text.trim())
@@ -196,6 +199,7 @@ class ScheduleViewModel(
 
     /** 撤销跳过：删掉记录，状态按时间自然回落。 */
     fun unskip(schedule: Schedule) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val date = state.date
         val records = state.records - schedule.id
         dismissDialog()
@@ -203,6 +207,7 @@ class ScheduleViewModel(
     }
 
     private fun writeRecord(id: Long, record: ScheduleRecord) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val date = state.date
         val records = state.records + (id to record)
         viewModelScope.launch { repository.saveRecords(date, records) }
@@ -225,6 +230,7 @@ class ScheduleViewModel(
 
     /** 把预览中的模板整天替换到当前日期，完成记录一起清空（旧 id 已失效），后备活动不动。 */
     fun applyTemplate() {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val template = previewing() ?: return
         val schedules = template.toSchedules(System.currentTimeMillis())
         if (anyOverlap(schedules)) {
@@ -275,16 +281,17 @@ class ScheduleViewModel(
     fun closeProfiles() = _uiState.update { it.copy(profilesOpen = false, editingProfile = null, profileError = null) }
 
     /**
-     * 切换成员的唯一入口：先换 Store 的文件，再存 active，同时把 day 置空显示加载态，
-     * 避免残留上一个成员的数据。日期不变。
+     * 切换成员的唯一入口：先把 day 置空（加载态，不残留上一个成员的数据），再换 Store 的文件，最后存 active。日期不变。
      */
     fun switchProfile(id: String) {
         if (id == state.activeProfileId) return closeProfiles()
-        repository.switchTo(id)
-        profileRepository.saveActive(id)
+        // 必须先置空再 switchTo：Main.immediate 下 switchTo 会同步触发 observeDay 重新发射，
+        // 新成员的数据要落在 null 之后，否则会被 null 盖掉、一直停在加载态
         _uiState.update {
             it.copy(activeProfileId = id, day = null, profilesOpen = false, editingProfile = null, profileError = null)
         }
+        repository.switchTo(id)
+        profileRepository.saveActive(id)
     }
 
     fun newProfile() = _uiState.update {
