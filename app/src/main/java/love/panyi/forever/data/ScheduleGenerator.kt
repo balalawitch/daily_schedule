@@ -16,6 +16,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 interface ScheduleGenerator {
     suspend fun generate(text: String, retryHint: String?): List<ScheduleTemplate>
 
+    /** 把一段一周食谱文字整理成 [WeekMealPlan]；失败规则同 [generate]。 */
+    suspend fun generateWeekMeals(text: String, retryHint: String?): WeekMealPlan
+
     /** 「测试连接」：默认什么都不做；失败抛 [AiException]。 */
     suspend fun ping() {}
 }
@@ -38,6 +41,23 @@ const val PLAN_SYSTEM_PROMPT: String = """你是日程整理助手。用户会�
 输出：
 {"days":[{"label":"周一–周五","items":[{"start":"16:00","end":"16:30","title":"休息","description":""},{"start":"16:30","end":"18:00","title":"写作业·先做数学","description":"先做数学，再做语文。"},{"start":"18:00","end":"18:30","title":"吃饭","description":""}]},{"label":"周六","items":[{"start":"09:00","end":"11:00","title":"⏰游泳课","description":""}]}]}"""
 
+const val MEAL_SYSTEM_PROMPT: String = """你是食谱整理助手。用户会给你一段一周食谱（幼儿园、食堂或家里的菜单），请整理成 JSON。
+
+规则：
+1. 只输出 JSON，不要任何解释，也不要加代码块标记。格式如下：
+{"title":"这份食谱的简短名称","days":[{"weekday":1,"meals":[{"slot":"早餐","dishes":"菜1、菜2"}]}]}
+2. weekday 用数字：周一 = 1，周二 = 2 …… 周日 = 7。原文没写的天不要输出。
+3. slot 尽量用“早餐”“午餐”“下午茶”“晚餐”；原文里的上午加餐、午点等可以保留原名（不超过 6 个字）。
+4. dishes 写这一顿的菜品，用“、”分隔，不要写克数、做法和营养说明。
+5. 原文说每天一样（或只给了一天且说明每天如此），就把周一到周日 7 天都列出。
+6. title 是这份食谱的简短名称，如“幼儿园食谱”“公司食堂”；看不出来就填空字符串。
+
+示例
+输入：
+阳光幼儿园本周食谱 周一 早点：牛奶、小饼干；午餐：番茄炒蛋、清炒土豆丝、米饭；午点：苹果。周二 午餐：红烧鸡腿、小青菜、米饭
+输出：
+{"title":"幼儿园食谱","days":[{"weekday":1,"meals":[{"slot":"早餐","dishes":"牛奶、小饼干"},{"slot":"午餐","dishes":"番茄炒蛋、清炒土豆丝、米饭"},{"slot":"下午茶","dishes":"苹果"}]},{"weekday":2,"meals":[{"slot":"午餐","dishes":"红烧鸡腿、小青菜、米饭"}]}]}"""
+
 fun planUserMessage(text: String, retryHint: String?): String =
     if (retryHint.isNullOrBlank()) text else "$text\n\n上次的输出有问题：$retryHint，请修正后重新输出完整 JSON"
 
@@ -47,6 +67,11 @@ class CloudGenerator(private val config: CloudConfig) : ScheduleGenerator {
     override suspend fun generate(text: String, retryHint: String?): List<ScheduleTemplate> {
         val body = chatRequestJson(config.model.trim(), PLAN_SYSTEM_PROMPT, planUserMessage(text, retryHint))
         return parsePlan(chatResponseContent(post(body)))
+    }
+
+    override suspend fun generateWeekMeals(text: String, retryHint: String?): WeekMealPlan {
+        val body = chatRequestJson(config.model.trim(), MEAL_SYSTEM_PROMPT, planUserMessage(text, retryHint))
+        return parseWeekMeals(chatResponseContent(post(body)))
     }
 
     override suspend fun ping() {
