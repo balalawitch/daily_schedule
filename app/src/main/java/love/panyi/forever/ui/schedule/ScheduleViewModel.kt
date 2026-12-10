@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import love.panyi.forever.data.Completion
+import love.panyi.forever.data.DEFAULT_PROFILE_ID
+import love.panyi.forever.data.Profile
+import love.panyi.forever.data.ProfileRepository
+import love.panyi.forever.data.defaultEmoji
+import love.panyi.forever.data.profileNameError
 import love.panyi.forever.data.DAY_MINUTES
 import love.panyi.forever.data.DayData
 import love.panyi.forever.data.DayProgress
@@ -51,7 +56,15 @@ data class ScheduleUiState(
     val renameError: String? = null,
     /** 待显示的 Snackbar 文案。 */
     val message: String? = null,
+    val profiles: List<Profile> = emptyList(),
+    val activeProfileId: String = DEFAULT_PROFILE_ID,
+    /** 成员切换面板是否打开。 */
+    val profilesOpen: Boolean = false,
+    /** 正在新增 / 编辑的成员（id == "" 表示新增）。 */
+    val editingProfile: Profile? = null,
+    val profileError: String? = null,
 ) {
+    val activeProfile get() = profiles.firstOrNull { it.id == activeProfileId }
     val schedules get() = day?.schedules.orEmpty()
     val backups get() = day?.backups.orEmpty()
     val records get() = day?.records.orEmpty()
@@ -78,11 +91,19 @@ private fun currentMinute() = LocalTime.now().let { it.hour * 60 + it.minute }
 class ScheduleViewModel(
     private val savedState: SavedStateHandle,
     private val repository: ScheduleRepository,
+    private val profileRepository: ProfileRepository,
 ) : ViewModel() {
 
     private val dateFlow = savedState.getStateFlow(KEY_DATE, LocalDate.now().toString())
 
-    private val _uiState = MutableStateFlow(ScheduleUiState(LocalDate.parse(dateFlow.value), currentMinute()))
+    private val _uiState = MutableStateFlow(
+        ScheduleUiState(
+            LocalDate.parse(dateFlow.value),
+            currentMinute(),
+            profiles = profileRepository.profiles(),
+            activeProfileId = profileRepository.activeId(),
+        )
+    )
     val uiState: StateFlow<ScheduleUiState> = _uiState.asStateFlow()
 
     private val state get() = _uiState.value
@@ -248,6 +269,67 @@ class ScheduleViewModel(
     }
 
     fun messageShown() = _uiState.update { it.copy(message = null) }
+
+    fun openProfiles() = _uiState.update { it.copy(profilesOpen = true) }
+
+    fun closeProfiles() = _uiState.update { it.copy(profilesOpen = false, editingProfile = null, profileError = null) }
+
+    /**
+     * 切换成员的唯一入口：先换 Store 的文件，再存 active，同时把 day 置空显示加载态，
+     * 避免残留上一个成员的数据。日期不变。
+     */
+    fun switchProfile(id: String) {
+        if (id == state.activeProfileId) return closeProfiles()
+        repository.switchTo(id)
+        profileRepository.saveActive(id)
+        _uiState.update {
+            it.copy(activeProfileId = id, day = null, profilesOpen = false, editingProfile = null, profileError = null)
+        }
+    }
+
+    fun newProfile() = _uiState.update {
+        it.copy(editingProfile = Profile("", "", defaultEmoji(it.profiles.map { p -> p.emoji })), profileError = null)
+    }
+
+    fun editProfile(p: Profile) = _uiState.update { it.copy(editingProfile = p, profileError = null) }
+
+    /** 回到切换面板。 */
+    fun cancelEditProfile() = _uiState.update { it.copy(editingProfile = null, profileError = null) }
+
+    /** 新增的成员保存后自动切过去；编辑的回到切换面板。 */
+    fun saveProfile(name: String, emoji: String) {
+        val editing = state.editingProfile ?: return
+        val others = state.profiles.filter { it.id != editing.id }
+        val error = profileNameError(name, others.map { it.name })
+        if (error != null) {
+            _uiState.update { it.copy(profileError = error) }
+            return
+        }
+        if (editing.id.isEmpty()) {
+            val p = Profile(System.currentTimeMillis().toString(), name.trim(), emoji)
+            writeProfiles(state.profiles + p)
+            switchProfile(p.id)
+        } else {
+            writeProfiles(state.profiles.map { if (it.id == editing.id) it.copy(name = name.trim(), emoji = emoji) else it })
+            cancelEditProfile()
+        }
+    }
+
+    /** 删除正在编辑的成员：先从列表移除并（若是当前成员）切走，最后才删文件，保证没有写入落到已删文件上。 */
+    fun deleteProfile() {
+        val target = state.editingProfile?.takeIf { it.id.isNotEmpty() } ?: return
+        if (state.profiles.size <= 1) return
+        val rest = state.profiles.filter { it.id != target.id }
+        writeProfiles(rest)
+        cancelEditProfile()
+        if (target.id == state.activeProfileId) switchProfile(rest.first().id)
+        repository.deleteProfileData(target.id)
+    }
+
+    private fun writeProfiles(list: List<Profile>) {
+        profileRepository.saveProfiles(list)
+        _uiState.update { it.copy(profiles = list) }
+    }
 
     private fun previewing() = state.previewIndex?.let { state.templates?.getOrNull(it) }
 

@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: ScheduleViewModel by viewModels {
         viewModelFactory {
-            initializer { ScheduleViewModel(createSavedStateHandle(), store) }
+            initializer { ScheduleViewModel(createSavedStateHandle(), store, profileStore) }
         }
     }
 
