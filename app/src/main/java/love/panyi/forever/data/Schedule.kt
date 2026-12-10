@@ -91,26 +91,33 @@ fun validateSchedule(s: Schedule, others: List<Schedule>): String? = when {
 
 fun formatMinute(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
-/** 完成情况；UNDONE 表示手动改回未完成，到点也不再自动算完成。 */
+/** 完成情况；UNDONE 仅用于识别旧数据，读取时转成 SKIPPED，新代码不再写入。 */
 enum class Completion(val label: String) {
-    ON_TIME("按时完成"), OVERTIME("超时"), EARLY("提前结束"), SKIPPED("没做"), UNDONE("未完成"),
+    ON_TIME("按时完成"), OVERTIME("超时"), EARLY("提前结束"), SKIPPED("已跳过"), UNDONE("未完成"),
 }
 
 /** 某条日程在某一天的实际情况。 */
 data class ScheduleRecord(val status: Completion, val actualStart: Int, val actualEnd: Int, val note: String = "")
 
-/** 没有记录时到点（[passed]）自动算完成；有记录时以记录为准。 */
-fun isDone(record: ScheduleRecord?, passed: Boolean) =
-    if (record == null) passed else record.status != Completion.UNDONE
+/** 是否已处理过：没有记录时到点（[passed]）自动算完成；有记录（完成或跳过）即算处理过。 */
+fun isDone(record: ScheduleRecord?, passed: Boolean) = record != null || passed
 
-/** 今天的进度：已完成的、正在进行的、还没做的（按开始时间排序）。 */
-data class DayProgress(val done: List<Schedule>, val current: Schedule?, val upcoming: List<Schedule>)
+fun isSkipped(record: ScheduleRecord?) = record?.status == Completion.SKIPPED
+
+/** 今天的进度：已完成的（不含跳过）、已跳过的、正在进行的、还没做的（按开始时间排序）。 */
+data class DayProgress(
+    val done: List<Schedule>,
+    val skipped: List<Schedule>,
+    val current: Schedule?,
+    val upcoming: List<Schedule>,
+)
 
 fun dayProgress(schedules: List<Schedule>, records: Map<Long, ScheduleRecord>, nowMinute: Int): DayProgress {
     val sorted = schedules.sortedBy { it.start }
-    val (done, rest) = sorted.partition { isDone(records[it.id], it.end <= nowMinute) }
+    val (skipped, others) = sorted.partition { isSkipped(records[it.id]) }
+    val (done, rest) = others.partition { isDone(records[it.id], it.end <= nowMinute) }
     val current = rest.firstOrNull { nowMinute in it.start until it.end }
-    return DayProgress(done, current, rest - setOfNotNull(current))
+    return DayProgress(done, skipped, current, rest - setOfNotNull(current))
 }
 
 /** 标题按「·」拆成事项和做法；以 ⏰ 开头表示需要掐点。 */

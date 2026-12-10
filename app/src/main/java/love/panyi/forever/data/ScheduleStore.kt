@@ -38,26 +38,11 @@ class ScheduleStore(context: Context) : ScheduleRepository {
         version.update { it + 1 }
     }
 
-    private fun records(date: LocalDate): Map<Long, ScheduleRecord> {
-        val o = JSONObject(prefs.getString("r_$date", "{}")!!)
-        return o.keys().asSequence().associate {
-            val r = o.getJSONObject(it)
-            it.toLong() to ScheduleRecord(
-                Completion.valueOf(r.getString("status")), r.getInt("start"), r.getInt("end"), r.optString("note"),
-            )
-        }
-    }
+    private fun records(date: LocalDate): Map<Long, ScheduleRecord> =
+        recordsFromJson(prefs.getString("r_$date", "{}")!!)
 
     override suspend fun saveRecords(date: LocalDate, records: Map<Long, ScheduleRecord>) {
-        val o = JSONObject()
-        records.forEach { (id, r) ->
-            o.put(
-                id.toString(),
-                JSONObject().put("status", r.status.name).put("start", r.actualStart).put("end", r.actualEnd)
-                    .put("note", r.note),
-            )
-        }
-        prefs.edit().putString("r_$date", o.toString()).apply()
+        prefs.edit().putString("r_$date", recordsToJson(records)).apply()
         version.update { it + 1 }
     }
 

@@ -23,4 +23,30 @@ class ScheduleJsonTest {
         assertEquals(t, templatesFromJson(templatesToJson(t)))
         assertEquals(emptyList<ScheduleTemplate>(), templatesFromJson("[]"))
     }
+
+    @Test
+    fun records_roundTrip() {
+        val r = mapOf(
+            1L to ScheduleRecord(Completion.OVERTIME, 60, 130, "多玩了"),
+            2L to ScheduleRecord(Completion.SKIPPED, 200, 230),
+        )
+        assertEquals(r, recordsFromJson(recordsToJson(r)))
+    }
+
+    @Test
+    fun records_undoneBecomesSkipped() {
+        val json = """{"5":{"status":"UNDONE","start":10,"end":20,"note":"没做"}}"""
+        assertEquals(mapOf(5L to ScheduleRecord(Completion.SKIPPED, 10, 20, "没做")), recordsFromJson(json))
+    }
+
+    @Test
+    fun records_unknownStatusSkipped() {
+        val json = """{"1":{"status":"WHATEVER","start":0,"end":5},"2":{"status":"EARLY","start":0,"end":3}}"""
+        assertEquals(mapOf(2L to ScheduleRecord(Completion.EARLY, 0, 3)), recordsFromJson(json))
+    }
+
+    @Test
+    fun records_missingNoteIsEmpty() {
+        assertEquals("", recordsFromJson("""{"1":{"status":"ON_TIME","start":0,"end":5}}""")[1L]!!.note)
+    }
 }
