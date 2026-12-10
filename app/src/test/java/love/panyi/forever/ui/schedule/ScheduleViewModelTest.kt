@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import love.panyi.forever.data.DEFAULT_PROFILE
 import love.panyi.forever.data.DayData
+import love.panyi.forever.data.Meal
 import love.panyi.forever.data.Profile
 import love.panyi.forever.data.ProfileRepository
 import love.panyi.forever.data.Schedule
@@ -35,7 +36,7 @@ private class FakeScheduleRepository(private val loads: Boolean = true) : Schedu
     private val version = MutableStateFlow(0)
 
     override fun observeDay(date: LocalDate): Flow<DayData> =
-        if (loads) version.map { DayData(schedules[profile]?.get(date).orEmpty(), emptyMap()) }
+        if (loads) version.map { DayData(schedules[profile]?.get(date).orEmpty(), emptyMap(), meals = meals[profile]?.get(date).orEmpty()) }
         else flow { awaitCancellation() }
 
     override suspend fun saveSchedules(date: LocalDate, schedules: List<Schedule>) {
@@ -50,6 +51,22 @@ private class FakeScheduleRepository(private val loads: Boolean = true) : Schedu
 
     override suspend fun saveRecords(date: LocalDate, records: Map<Long, ScheduleRecord>) {
         calls += "saveRecords"
+    }
+
+    val meals = mutableMapOf<String, MutableMap<LocalDate, List<Meal>>>()
+
+    override fun observeMeals(dates: List<LocalDate>): Flow<Map<LocalDate, List<Meal>>> =
+        version.map { dates.associateWith { meals[profile]?.get(it).orEmpty() } }
+
+    override suspend fun saveMeals(date: LocalDate, meals: List<Meal>) {
+        this.meals.getOrPut(profile) { mutableMapOf() }[date] = meals
+        version.update { it + 1 }
+    }
+
+    override suspend fun loadMealsOf(profileId: String, date: LocalDate) = meals[profileId]?.get(date).orEmpty()
+
+    override suspend fun saveMealsOf(profileId: String, date: LocalDate, meals: List<Meal>) {
+        this.meals.getOrPut(profileId) { mutableMapOf() }[date] = meals
     }
 
     override suspend fun loadTemplates(): List<ScheduleTemplate> = emptyList()
