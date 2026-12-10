@@ -13,8 +13,9 @@ import love.panyi.forever.data.AiSettingsStore
 import love.panyi.forever.data.CloudGenerator
 import love.panyi.forever.data.ProfileStore
 import love.panyi.forever.data.ScheduleStore
+import love.panyi.forever.ui.MainScreen
+import love.panyi.forever.ui.diet.DietViewModel
 import love.panyi.forever.ui.schedule.ImportViewModel
-import love.panyi.forever.ui.schedule.ScheduleScreen
 import love.panyi.forever.ui.schedule.ScheduleViewModel
 import love.panyi.forever.ui.theme.MyApplicationTheme
 
@@ -28,6 +29,10 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer { ScheduleViewModel(createSavedStateHandle(), store, profileStore) }
         }
+    }
+
+    private val dietViewModel: DietViewModel by viewModels {
+        viewModelFactory { initializer { DietViewModel(store, profileStore) } }
     }
 
     private val importViewModel: ImportViewModel by viewModels {
@@ -45,7 +50,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                ScheduleScreen(viewModel, importViewModel)
+                MainScreen(viewModel, dietViewModel, importViewModel)
             }
         }
     }

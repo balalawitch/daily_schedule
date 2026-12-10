@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,7 +87,12 @@ private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewModel) {
+fun ScheduleScreen(
+    viewModel: ScheduleViewModel,
+    importViewModel: ImportViewModel,
+    snackbar: SnackbarHostState,
+    onOpenDiet: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val loaded = state.day != null
     // 今天且有日程时才有此刻卡
@@ -96,7 +100,6 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     var pickingDate by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     // 停在此刻时展开；一拖动列表就缩回时间轴里的一行
     var expanded by remember(state.date) { mutableStateOf(true) }
 
@@ -192,7 +195,6 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = viewModel::newSchedule,
@@ -351,8 +353,6 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     }
 
     TemplateScreen(state, viewModel)
-    ProfileScreen(state, viewModel)
-    ImportScreen(importViewModel, snackbar)
 }
 
 /** 时长：35 分钟 / 1 小时 / 7 小时 35 分钟。 */
@@ -796,7 +796,7 @@ private fun FloatingNow(
 
 /** 行内的操作提示，样式像文字按钮；点击由整行处理，读屏时只有一个焦点。 */
 @Composable
-private fun ActionHint(text: String) {
+internal fun ActionHint(text: String) {
     Text(
         text,
         Modifier.padding(horizontal = 12.dp),

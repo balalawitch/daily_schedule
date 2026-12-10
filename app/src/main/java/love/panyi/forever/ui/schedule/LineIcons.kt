@@ -17,6 +17,9 @@ object LineIcons {
     val ChevronUp = icon("ChevronUp", "m18 15-6-6-6 6")
     val Template = icon("Template", "M7 4h10a2 2 0 0 1 2 2v14H5V6a2 2 0 0 1 2-2ZM9 9h6M9 13h6M9 17h3")
     val ChevronDown = icon("ChevronDown", "m6 9 6 6 6-6")
+    val ChevronLeft = icon("ChevronLeft", "m15 18-6-6 6-6")
+    val ChevronRight = icon("ChevronRight", "m9 18 6-6-6-6")
+    val Bowl = icon("Bowl", "M3 11h18a9 9 0 0 1-18 0ZM8 7c0-1.5 1-1.5 1-3M12 7c0-1.5 1-1.5 1-3M16 7c0-1.5 1-1.5 1-3")
 
     private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         .addPath(
