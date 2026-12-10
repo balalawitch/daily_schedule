@@ -176,15 +176,19 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     val nextText = next?.let { "${fromNow(it.start, now)}：${splitTitle(it.title).name}" } ?: "今天的安排都做完了"
     val fraction = current?.let { (now - it.start).toFloat() / (it.end - it.start) }
     val header: @Composable () -> Unit = {
-        WeekHeader(
-            date = state.date,
-            today = state.today,
-            onSelect = viewModel::selectDate,
-            onToday = viewModel::goToToday,
-            onPickDate = { pickingDate = true },
-            onImport = importViewModel::open,
-            onTemplates = viewModel::openTemplates,
-        )
+        // 成员行单独在日期行上方；放在 header 里，矮屏时一起随列表滚走
+        Column {
+            ProfileChip(state.activeProfile, onClick = viewModel::openProfiles)
+            WeekHeader(
+                date = state.date,
+                today = state.today,
+                onSelect = viewModel::selectDate,
+                onToday = viewModel::goToToday,
+                onPickDate = { pickingDate = true },
+                onImport = importViewModel::open,
+                onTemplates = viewModel::openTemplates,
+            )
+        }
     }
 
     Scaffold(
@@ -347,6 +351,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     }
 
     TemplateScreen(state, viewModel)
+    ProfileScreen(state, viewModel)
     ImportScreen(importViewModel, snackbar)
 }
 
