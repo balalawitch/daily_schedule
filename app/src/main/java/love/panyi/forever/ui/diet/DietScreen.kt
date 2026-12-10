@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -49,12 +51,15 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import love.panyi.forever.data.DEFAULT_SLOTS
 import love.panyi.forever.data.MealRow
+import love.panyi.forever.data.hasRepeat
 import love.panyi.forever.data.MealStatus
 import love.panyi.forever.data.formatMinute
 import love.panyi.forever.ui.schedule.ActionHint
@@ -371,7 +376,141 @@ private fun MealTitle(slot: String, label: String, source: String, weight: FontW
     }
 }
 
-/** 周视图的内容：Task 7 补全。 */
-internal fun androidx.compose.foundation.lazy.LazyListScope.weekItems(state: DietUiState, onPickDay: (LocalDate) -> Unit) {
-    item("week") { Text("周视图", Modifier.padding(16.dp)) }
+/** 周视图：图例 + 表头 + 周一到周日七行；整行可点，选中那天并回到日视图。只列默认四餐。 */
+internal fun LazyListScope.weekItems(state: DietUiState, onPickDay: (LocalDate) -> Unit) {
+    item("legend") { WeekLegend() }
+    item("columns") {
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(Modifier.width(40.dp))
+            DEFAULT_SLOTS.forEach {
+                Text(
+                    it,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+    items(state.weekDates, key = { "w_$it" }) { day -> WeekRow(state, day, onClick = { onPickDay(day) }) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeekLegend() {
+    val colors = MaterialTheme.colorScheme
+    @Composable
+    fun swatch(label: String, fill: androidx.compose.ui.graphics.Color?, dashed: Boolean = false) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(12.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .then(if (fill != null) Modifier.background(fill) else Modifier)
+                    .then(if (dashed) Modifier.dashedBorder(colors.outline, 3.dp) else Modifier)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        }
+    }
+    FlowRow(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        swatch("已吃", colors.surfaceContainerHigh)
+        swatch("已计划", colors.primaryContainer)
+        swatch("待定", null, dashed = true)
+        swatch("没吃", colors.surfaceContainer)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RepeatBadge()
+            Spacer(Modifier.width(4.dp))
+            Text("本周出现过", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RepeatBadge() {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        "重样",
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.tertiaryContainer)
+            .padding(horizontal = 5.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onTertiaryContainer,
+    )
+}
+
+private fun Modifier.dashedBorder(color: androidx.compose.ui.graphics.Color, radius: androidx.compose.ui.unit.Dp) = drawBehind {
+    drawRoundRect(
+        color,
+        cornerRadius = CornerRadius(radius.toPx()),
+        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+    )
+}
+
+@Composable
+private fun WeekRow(state: DietUiState, day: LocalDate, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val today = day == state.today
+    val meals = state.week?.get(day).orEmpty()
+    val repeated = state.repeated
+    Row(
+        Modifier
+            .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(
+            Modifier
+                .width(40.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .then(if (today) Modifier.background(colors.primary) else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            val content = if (today) colors.onPrimary else colors.onSurfaceVariant
+            Text(weekLabels[day.dayOfWeek.value - 1], style = MaterialTheme.typography.labelSmall, color = content)
+            Text("${day.dayOfMonth}", style = MaterialTheme.typography.titleSmall, fontWeight = if (today) FontWeight.Bold else FontWeight.Medium, color = content)
+        }
+        DEFAULT_SLOTS.forEach { slot ->
+            val meal = meals.firstOrNull { it.slot == slot }
+            val cell = Modifier.weight(1f).fillMaxHeight()
+            if (meal == null) {
+                Box(cell.dashedBorder(colors.outlineVariant, 10.dp))
+                return@forEach
+            }
+            val status = state.weekStatus(day, meal)
+            val (bg, fg) = when (status) {
+                MealStatus.PLANNED -> colors.primaryContainer to colors.onPrimaryContainer
+                MealStatus.EATEN -> colors.surfaceContainerHigh to colors.onSurface
+                MealStatus.MISSED -> colors.surfaceContainer to colors.onSurfaceVariant
+            }
+            Column(
+                cell
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bg)
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    meal.dishes.ifEmpty { status.label },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fg,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (status == MealStatus.MISSED) TextDecoration.LineThrough else null,
+                )
+                if (hasRepeat(meal, repeated)) RepeatBadge()
+            }
+        }
+    }
 }
