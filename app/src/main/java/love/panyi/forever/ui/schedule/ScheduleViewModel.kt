@@ -11,6 +11,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import love.panyi.forever.data.Completion
+import love.panyi.forever.data.DEFAULT_SLOTS
+import love.panyi.forever.data.Meal
+import love.panyi.forever.data.MealStatus
+import love.panyi.forever.data.effectiveStatus
+import love.panyi.forever.data.matchSlot
+import love.panyi.forever.data.mealPassed
 import love.panyi.forever.data.DEFAULT_PROFILE_ID
 import love.panyi.forever.data.Profile
 import love.panyi.forever.data.ProfileRepository
@@ -35,6 +41,9 @@ import love.panyi.forever.data.isSkipped
 import love.panyi.forever.data.validateSchedule
 import java.time.LocalDate
 import java.time.LocalTime
+
+/** 日程对应的餐次：[meal] 为 null 表示这顿还没记；[status] 为推导状态（时间过了的已计划算已吃）。 */
+data class MealLink(val slot: String, val meal: Meal?, val status: MealStatus?)
 
 data class ScheduleUiState(
     val date: LocalDate,
@@ -68,6 +77,7 @@ data class ScheduleUiState(
     val schedules get() = day?.schedules.orEmpty()
     val backups get() = day?.backups.orEmpty()
     val records get() = day?.records.orEmpty()
+    val meals get() = day?.meals.orEmpty()
     val timeline = buildTimeline(schedules)
     val today: LocalDate = LocalDate.now()
     val isToday get() = date == today
@@ -82,6 +92,16 @@ data class ScheduleUiState(
     fun isDone(s: Schedule) = isDone(records[s.id], isPassed(s))
 
     fun isSkipped(s: Schedule) = isSkipped(records[s.id])
+
+    /** 日程标题匹配到的餐次；同一餐次只链接到最早匹配的那条日程，其余返回 null。 */
+    fun mealOf(s: Schedule): MealLink? {
+        val slots = DEFAULT_SLOTS + meals.map { it.slot }.filter { it !in DEFAULT_SLOTS }.distinct()
+        val slot = matchSlot(s.title, slots) ?: return null
+        val first = schedules.sortedBy { it.start }.firstOrNull { matchSlot(it.title, slots) == slot }
+        if (first?.id != s.id) return null
+        val meal = meals.firstOrNull { it.slot == slot }
+        return MealLink(slot, meal, meal?.let { effectiveStatus(it, mealPassed(date, today, nowMinute, s.end)) })
+    }
 }
 
 private const val KEY_DATE = "date"

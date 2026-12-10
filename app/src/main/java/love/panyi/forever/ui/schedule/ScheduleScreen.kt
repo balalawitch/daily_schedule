@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import love.panyi.forever.data.Completion
 import love.panyi.forever.data.DayProgress
+import love.panyi.forever.data.MealStatus
 import love.panyi.forever.data.Schedule
 import love.panyi.forever.data.ScheduleRecord
 import love.panyi.forever.data.TimeBlock
@@ -172,6 +173,7 @@ fun ScheduleScreen(
             skipped = s != null && state.isSkipped(s),
             record = s?.let { state.records[it.id] },
             onClick = { openBlock(block) },
+            meal = s?.let { state.mealOf(it) },
         )
     }
 
@@ -245,6 +247,8 @@ fun ScheduleScreen(
                                         expanded = false
                                         scope.launch { listState.animateScrollToItem(lead + before.size + 1) }
                                     },
+                                    meal = current?.let { state.mealOf(it) },
+                                    onOpenMeal = onOpenDiet,
                                 )
                             } else {
                                 NowInlineRow(
@@ -513,6 +517,8 @@ private fun NowCard(
     onEditBackup: (TimeBlock.Free) -> Unit,
     onShowDone: () -> Unit,
     onShowAll: () -> Unit,
+    meal: MealLink? = null,
+    onOpenMeal: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onPrimary.copy(alpha = 0.82f)
@@ -545,6 +551,32 @@ private fun NowCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(parts.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     parts.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+                    // 这顿饭已经记了：显示菜单卡，点它去饮食页
+                    val m = meal?.meal
+                    if (m != null) {
+                        Surface(
+                            onClick = onOpenMeal,
+                            modifier = Modifier.padding(top = 6.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.onPrimary.copy(alpha = 0.14f),
+                            contentColor = colors.onPrimary,
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(LineIcons.Bowl, contentDescription = null, Modifier.size(22.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(m.dishes.ifEmpty { meal.slot }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    val label = meal.status?.label.orEmpty()
+                                    Text(
+                                        if (m.source.isNotEmpty() && meal.status == MealStatus.PLANNED) "$label · ${m.source}" else label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = muted,
+                                    )
+                                }
+                                Icon(LineIcons.ChevronRight, contentDescription = "去饮食页", Modifier.size(18.dp), tint = muted)
+                            }
+                        }
+                    }
                     if (current.description.isNotEmpty()) {
                         // 说明默认只显示 4 行，点击展开 / 收起
                         var expanded by remember(current.id) { mutableStateOf(false) }
@@ -829,7 +861,7 @@ private fun TitleLine(name: String, timed: Boolean, weight: FontWeight) {
 }
 
 @Composable
-internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, skipped: Boolean = false, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true) {
+internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, skipped: Boolean = false, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true, meal: MealLink? = null) {
     val colors = MaterialTheme.colorScheme
     val minutes = block.end - block.start
     Row(
@@ -865,6 +897,20 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            // 餐点行：标题下显示这顿吃什么（只显示，点整行仍是编辑日程）
+                            meal?.let { link ->
+                                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(LineIcons.Bowl, contentDescription = null, Modifier.size(14.dp), tint = colors.onPrimaryContainer.copy(alpha = 0.8f))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        link.meal?.dishes?.takeIf { it.isNotEmpty() } ?: "还没定吃什么",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             if (showDescription && block.schedule.description.isNotBlank()) {
                                 Text(

@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.setMain
 import love.panyi.forever.data.DEFAULT_PROFILE
 import love.panyi.forever.data.DayData
 import love.panyi.forever.data.Meal
+import love.panyi.forever.data.MealStatus
 import love.panyi.forever.data.Profile
 import love.panyi.forever.data.ProfileRepository
 import love.panyi.forever.data.Schedule
@@ -23,6 +24,7 @@ import love.panyi.forever.data.ScheduleRepository
 import love.panyi.forever.data.ScheduleTemplate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -150,5 +152,25 @@ class ScheduleViewModelTest {
         vm.applyTemplate()
 
         assertTrue(repo.calls.isEmpty())
+    }
+
+    @Test
+    fun mealOfLinksEarliestMatchingSchedule() {
+        val breakfast = Schedule(1, 1, 2, "⏰ 早餐 · 坐餐桌")
+        val second = Schedule(2, 3, 4, "吃早饭")
+        val brush = Schedule(3, 5, 6, "刷牙 · 吃完早餐再刷")
+        val dinner = Schedule(4, 7, 8, "晚餐")
+        val meal = Meal("早餐", "粥", MealStatus.PLANNED, source = "食谱")
+        val repo = FakeScheduleRepository().apply {
+            schedules[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(breakfast, second, brush, dinner))
+            meals[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(meal))
+        }
+        val state = viewModel(repo).uiState.value
+
+        // 00:02 已结束：今天按匹配日程的结束时间推导为已吃
+        assertEquals(MealLink("早餐", meal, MealStatus.EATEN), state.mealOf(breakfast))
+        assertNull(state.mealOf(second))
+        assertNull(state.mealOf(brush))
+        assertEquals(MealLink("晚餐", null, null), state.mealOf(dinner))
     }
 }
