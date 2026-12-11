@@ -103,6 +103,7 @@ fun ScheduleScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // 停在此刻时展开；一拖动列表就缩回时间轴里的一行
+    // 换日期或切成员都回到展开态
     var expanded by remember(state.date, state.activeProfileId) { mutableStateOf(true) }
 
     // 今天的时间轴：已过去的日程（过去的空档不显示）→ 此刻 → 后面全部
@@ -626,6 +627,7 @@ private fun NowCard(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { onCompleteEarly(current) },
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.onPrimary, contentColor = colors.primary),
                     ) { Text("提前完成") }
                 }
@@ -670,9 +672,9 @@ private fun StatCell(label: String, count: Int, muted: Color, modifier: Modifier
     Column(
         modifier
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = muted)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.Bottom) {
             Text("$count", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(" 项", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 3.dp))
