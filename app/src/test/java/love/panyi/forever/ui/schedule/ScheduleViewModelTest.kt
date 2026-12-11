@@ -165,7 +165,8 @@ class ScheduleViewModelTest {
             schedules[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(breakfast, second, brush, dinner))
             meals[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(meal))
         }
-        val state = viewModel(repo).uiState.value
+        // 固定此刻为 00:03，不依赖运行测试的时间（00:00–00:01 跑会失败）
+        val state = viewModel(repo).uiState.value.copy(nowMinute = 3)
 
         // 00:02 已结束：今天按匹配日程的结束时间推导为已吃
         assertEquals(MealLink("早餐", meal, MealStatus.EATEN), state.mealOf(breakfast))
