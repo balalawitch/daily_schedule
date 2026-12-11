@@ -2,6 +2,8 @@ package love.panyi.forever.ui.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,8 +120,11 @@ private fun ProfileListSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surfaceContainerLow,
     ) {
+        // 成员多或手机横屏时面板放不下，要能滚动
         Column(
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("切换成员", style = MaterialTheme.typography.titleLarge)
@@ -201,7 +206,9 @@ private fun ProfileEditSheet(
         containerColor = colors.surfaceContainerLow,
     ) {
         Column(
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(if (initial.id.isEmpty()) "新增成员" else "编辑成员", style = MaterialTheme.typography.titleLarge)
