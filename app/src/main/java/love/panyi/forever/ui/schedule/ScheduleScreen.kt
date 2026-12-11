@@ -907,7 +907,8 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
                                     Icon(LineIcons.Bowl, contentDescription = null, Modifier.size(14.dp), tint = colors.onPrimaryContainer.copy(alpha = 0.8f))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        link.meal?.dishes?.takeIf { it.isNotEmpty() } ?: "还没定吃什么",
+                                        // 「没吃」可以不写菜：没菜时显示状态，没记录才是「还没定」
+                                        link.meal?.dishes?.takeIf { it.isNotEmpty() } ?: link.status?.label ?: "还没定吃什么",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onPrimaryContainer.copy(alpha = 0.8f),
                                         maxLines = 2,
