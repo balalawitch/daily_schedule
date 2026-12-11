@@ -75,9 +75,11 @@ fun ImportScreen(viewModel: ImportViewModel, snackbar: SnackbarHostState, profil
     // 输入的文字留在这一层：生成成功后面板关闭、重新生成或预览关闭后再打开时仍在；日程与周食谱各留一份
     var scheduleText by rememberSaveable { mutableStateOf("") }
     var mealText by rememberSaveable { mutableStateOf("") }
-    var truncated by rememberSaveable { mutableStateOf(false) }
+    var scheduleTruncated by rememberSaveable { mutableStateOf(false) }
+    var mealTruncated by rememberSaveable { mutableStateOf(false) }
     val meals = state.mode == ImportMode.MEALS
     val text = if (meals) mealText else scheduleText
+    val truncated = if (meals) mealTruncated else scheduleTruncated
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -91,8 +93,14 @@ fun ImportScreen(viewModel: ImportViewModel, snackbar: SnackbarHostState, profil
             text = text,
             truncated = truncated,
             onTextChange = {
-                truncated = it.length > MAX_INPUT || (truncated && it.length >= MAX_INPUT)
-                if (meals) mealText = it.take(MAX_INPUT) else scheduleText = it.take(MAX_INPUT)
+                val cut = it.length > MAX_INPUT || (truncated && it.length >= MAX_INPUT)
+                if (meals) {
+                    mealTruncated = cut
+                    mealText = it.take(MAX_INPUT)
+                } else {
+                    scheduleTruncated = cut
+                    scheduleText = it.take(MAX_INPUT)
+                }
             },
             title = if (meals) "导入一周食谱" else "用一段话生成日程",
             placeholder = if (meals) "粘贴幼儿园 / 食堂 / 家里的一周菜单" else "例如：早上 7 点起床，8 点到 12 点上课，午饭后午休到 2 点……",
