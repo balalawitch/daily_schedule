@@ -40,10 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -171,26 +173,37 @@ private fun DietHeader(
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 if (weekView) {
                     IconButton(onClick = { onSelect(date.minusWeeks(1)) }) { Icon(LineIcons.ChevronLeft, contentDescription = "上一周") }
+                    val first = dates.first()
                     val last = dates.last()
-                    val end = if (last.month == dates.first().month) "${last.dayOfMonth}日" else last.format(mealDateFormatter)
+                    val end = if (last.month == first.month) "${last.dayOfMonth}日" else last.format(mealDateFormatter)
+                    // 窄屏放不下「11月30日 – 12月6日」时换成数字短格式
+                    var fullFits by remember(first) { mutableStateOf(true) }
                     Text(
-                        "${dates.first().format(mealDateFormatter)} – $end",
+                        if (fullFits) "${first.format(mealDateFormatter)} – $end"
+                        else "${first.monthValue}/${first.dayOfMonth} – ${last.monthValue}/${last.dayOfMonth}",
                         Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (fullFits && it.hasVisualOverflow) fullFits = false },
                     )
                     IconButton(onClick = { onSelect(date.plusWeeks(1)) }) { Icon(LineIcons.ChevronRight, contentDescription = "下一周") }
                 } else {
                     Text(date.format(mealDateFormatter), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                     Spacer(Modifier.width(10.dp))
+                    // 窄屏放不下时整个隐藏星期（下面的星期条已高亮当天），同日程页 WeekHeader
+                    var weekdayFits by remember { mutableStateOf(true) }
                     Text(
                         date.format(mealWeekdayFormatter),
-                        Modifier.weight(1f, fill = false),
+                        Modifier
+                            .weight(1f, fill = false)
+                            .alpha(if (weekdayFits) 1f else 0f),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Clip,
+                        softWrap = false,
+                        onTextLayout = { weekdayFits = !it.hasVisualOverflow },
                     )
                     Spacer(Modifier.width(10.dp))
                     if (date == today) Tag("今天", colors.primaryContainer, colors.onPrimaryContainer)
@@ -200,7 +213,8 @@ private fun DietHeader(
                 OutlinedButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("今天") }
                 Spacer(Modifier.width(4.dp))
             }
-            SingleChoiceSegmentedButtonRow(Modifier.width(104.dp).height(36.dp)) {
+            // 88dp：360dp 屏周视图要给日期区间留出位置（每格仍放得下一个字）
+            SingleChoiceSegmentedButtonRow(Modifier.width(88.dp).height(36.dp)) {
                 listOf("日", "周").forEachIndexed { i, label ->
                     SegmentedButton(
                         selected = weekView == (i == 1),
