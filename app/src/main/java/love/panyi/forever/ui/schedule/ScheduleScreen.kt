@@ -103,7 +103,7 @@ fun ScheduleScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // 停在此刻时展开；一拖动列表就缩回时间轴里的一行
-    var expanded by remember(state.date) { mutableStateOf(true) }
+    var expanded by remember(state.date, state.activeProfileId) { mutableStateOf(true) }
 
     // 今天的时间轴：已过去的日程（过去的空档不显示）→ 此刻 → 后面全部
     val now = state.nowMinute
@@ -126,7 +126,8 @@ fun ScheduleScreen(
         state.schedules.isEmpty() -> 0
         else -> lead + state.timeline.indexOfFirst { it is TimeBlock.Busy }
     }
-    LaunchedEffect(state.date, loaded) {
+    // 切换成员也要重新滚：switchTo 同步换数据，界面看不到 day == null，不能只靠 loaded 变化
+    LaunchedEffect(state.date, state.activeProfileId, loaded) {
         if (loaded) listState.scrollToItem(anchorIndex)
     }
     LaunchedEffect(listState) {
