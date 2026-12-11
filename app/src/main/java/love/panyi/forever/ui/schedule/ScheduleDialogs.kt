@@ -48,6 +48,7 @@ import love.panyi.forever.data.formatMinute
 import love.panyi.forever.data.isSkipped
 import love.panyi.forever.data.splitTitle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ScheduleDialog(
     initial: Schedule,
@@ -91,7 +92,8 @@ internal fun ScheduleDialog(
             ) { Text("保存") }
         },
         dismissButton = {
-            Row {
+            // 窄屏 / 大字体下三个按钮放不下时换行
+            FlowRow(horizontalArrangement = Arrangement.End) {
                 onDelete?.let { TextButton(onClick = it) { Text("删除", color = MaterialTheme.colorScheme.error) } }
                 onSkip?.let { TextButton(onClick = it) { Text("跳过") } }
                 TextButton(onClick = onDismiss) { Text("取消") }

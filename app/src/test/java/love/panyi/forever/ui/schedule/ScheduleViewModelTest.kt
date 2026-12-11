@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import love.panyi.forever.data.Completion
 import love.panyi.forever.data.DEFAULT_PROFILE
 import love.panyi.forever.data.DayData
 import love.panyi.forever.data.Profile
@@ -22,6 +23,8 @@ import love.panyi.forever.data.ScheduleRepository
 import love.panyi.forever.data.ScheduleTemplate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,12 +33,13 @@ import java.time.LocalDate
 /** 内存版 Store：和 ScheduleStore 一样用 version 驱动 observeDay，按成员分开存。 */
 private class FakeScheduleRepository(private val loads: Boolean = true) : ScheduleRepository {
     val schedules = mutableMapOf<String, MutableMap<LocalDate, List<Schedule>>>()
+    val records = mutableMapOf<LocalDate, Map<Long, ScheduleRecord>>()
     val calls = mutableListOf<String>()
     private var profile = DEFAULT_PROFILE.id
     private val version = MutableStateFlow(0)
 
     override fun observeDay(date: LocalDate): Flow<DayData> =
-        if (loads) version.map { DayData(schedules[profile]?.get(date).orEmpty(), emptyMap()) }
+        if (loads) version.map { DayData(schedules[profile]?.get(date).orEmpty(), emptyMap(), records[date].orEmpty()) }
         else flow { awaitCancellation() }
 
     override suspend fun saveSchedules(date: LocalDate, schedules: List<Schedule>) {
@@ -50,6 +54,8 @@ private class FakeScheduleRepository(private val loads: Boolean = true) : Schedu
 
     override suspend fun saveRecords(date: LocalDate, records: Map<Long, ScheduleRecord>) {
         calls += "saveRecords"
+        this.records[date] = records
+        version.update { it + 1 }
     }
 
     override suspend fun loadTemplates(): List<ScheduleTemplate> = emptyList()
@@ -66,7 +72,7 @@ private class FakeScheduleRepository(private val loads: Boolean = true) : Schedu
     }
 }
 
-private class FakeProfileRepository(private var list: List<Profile>, private var active: String) : ProfileRepository {
+private class FakeProfileRepository(var list: List<Profile>, private var active: String) : ProfileRepository {
     override fun profiles() = list
     override fun activeId() = active
     override fun saveProfiles(list: List<Profile>) { this.list = list }
@@ -85,8 +91,10 @@ class ScheduleViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(repo: ScheduleRepository) =
-        ScheduleViewModel(SavedStateHandle(), repo, FakeProfileRepository(listOf(DEFAULT_PROFILE, baby), DEFAULT_PROFILE.id))
+    private fun viewModel(
+        repo: ScheduleRepository,
+        profiles: FakeProfileRepository = FakeProfileRepository(listOf(DEFAULT_PROFILE, baby), DEFAULT_PROFILE.id),
+    ) = ScheduleViewModel(SavedStateHandle(), repo, profiles)
 
     @Test
     fun switchProfile_showsNewProfileData() {
@@ -133,5 +141,72 @@ class ScheduleViewModelTest {
         vm.applyTemplate()
 
         assertTrue(repo.calls.isEmpty())
+    }
+
+    @Test
+    fun saveNewProfile_appendsAndSwitchesToIt() {
+        val profiles = FakeProfileRepository(listOf(DEFAULT_PROFILE, baby), DEFAULT_PROFILE.id)
+        val vm = viewModel(FakeScheduleRepository(), profiles)
+        vm.newProfile()
+
+        vm.saveProfile(" 爸爸 ", "🐻")
+
+        val added = profiles.list.last()
+        assertEquals("爸爸", added.name)
+        assertEquals(added.id, vm.uiState.value.activeProfileId)
+        assertNull(vm.uiState.value.editingProfile)
+    }
+
+    @Test
+    fun saveProfile_duplicateNameIsRejected() {
+        val profiles = FakeProfileRepository(listOf(DEFAULT_PROFILE, baby), DEFAULT_PROFILE.id)
+        val vm = viewModel(FakeScheduleRepository(), profiles)
+        vm.newProfile()
+
+        vm.saveProfile("宝宝", "🐻")
+
+        assertNotNull(vm.uiState.value.profileError)
+        assertEquals(2, profiles.list.size)
+        assertEquals(DEFAULT_PROFILE.id, vm.uiState.value.activeProfileId)
+    }
+
+    @Test
+    fun deleteProfile_lastOneIsKept() {
+        val repo = FakeScheduleRepository()
+        val vm = viewModel(repo, FakeProfileRepository(listOf(DEFAULT_PROFILE), DEFAULT_PROFILE.id))
+        vm.editProfile(DEFAULT_PROFILE)
+
+        vm.deleteProfile()
+
+        assertEquals(listOf(DEFAULT_PROFILE), vm.uiState.value.profiles)
+        assertTrue(repo.calls.isEmpty())
+    }
+
+    @Test
+    fun deleteOtherProfile_staysOnCurrent() {
+        val repo = FakeScheduleRepository()
+        val vm = viewModel(repo)
+        vm.editProfile(baby)
+
+        vm.deleteProfile()
+
+        assertEquals(listOf(DEFAULT_PROFILE), vm.uiState.value.profiles)
+        assertEquals(DEFAULT_PROFILE.id, vm.uiState.value.activeProfileId)
+        assertEquals(listOf("delete:${baby.id}"), repo.calls)
+    }
+
+    @Test
+    fun skipThenUnskip_writesAndRemovesSkippedRecord() {
+        val piano = Schedule(1, 1380, 1439, "钢琴")
+        val repo = FakeScheduleRepository().apply { schedules[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(piano)) }
+        val vm = viewModel(repo)
+
+        vm.skip(piano)
+        assertEquals(Completion.SKIPPED, vm.uiState.value.records[piano.id]?.status)
+        assertTrue(vm.uiState.value.isSkipped(piano))
+
+        vm.unskip(piano)
+        assertNull(vm.uiState.value.records[piano.id])
+        assertTrue(!vm.uiState.value.isSkipped(piano))
     }
 }

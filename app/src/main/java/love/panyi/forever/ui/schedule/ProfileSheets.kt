@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -119,7 +122,9 @@ private fun ProfileListSheet(
         containerColor = colors.surfaceContainerLow,
     ) {
         Column(
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("切换成员", style = MaterialTheme.typography.titleLarge)
@@ -201,7 +206,10 @@ private fun ProfileEditSheet(
         containerColor = colors.surfaceContainerLow,
     ) {
         Column(
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            Modifier
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(if (initial.id.isEmpty()) "新增成员" else "编辑成员", style = MaterialTheme.typography.titleLarge)
