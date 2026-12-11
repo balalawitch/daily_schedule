@@ -40,7 +40,8 @@ fun MainScreen(scheduleViewModel: ScheduleViewModel, dietViewModel: DietViewMode
     val snackbar = remember { SnackbarHostState() }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        // 日程 Tab 的 Snackbar 由 ScheduleScreen 自己的 Scaffold 挂（要让开新建按钮），这里只给饮食 Tab
+        snackbarHost = { if (tab == TAB_DIET) SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(

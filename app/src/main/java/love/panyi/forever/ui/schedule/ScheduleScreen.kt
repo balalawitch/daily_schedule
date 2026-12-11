@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -197,6 +198,8 @@ fun ScheduleScreen(
     }
 
     Scaffold(
+        // Snackbar 挂在这一层（外壳只在饮食 Tab 挂），Scaffold 才会把它排在新建按钮上方
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = viewModel::newSchedule,
