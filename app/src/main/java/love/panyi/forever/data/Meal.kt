@@ -96,12 +96,13 @@ fun mealPassed(date: LocalDate, today: LocalDate, nowMinute: Int, end: Int?): Bo
 fun effectiveStatus(meal: Meal, passed: Boolean): MealStatus =
     if (meal.status == MealStatus.PLANNED && passed) MealStatus.EATEN else meal.status
 
-/** 推导状态为已吃 / 没吃的餐次（AI 导入不覆盖它们）。 */
-fun settledSlots(meals: List<Meal>, schedules: List<Schedule>, date: LocalDate, today: LocalDate, nowMinute: Int): Set<String> =
-    mealRows(meals, schedules).mapNotNullTo(mutableSetOf()) { row ->
-        val meal = row.meal ?: return@mapNotNullTo null
-        row.slot.takeIf { effectiveStatus(meal, mealPassed(date, today, nowMinute, row.end)) != MealStatus.PLANNED }
-    }
+/** 推导状态为已吃 / 没吃的餐次及其推导状态（AI 导入不覆盖它们）。 */
+fun settledSlots(meals: List<Meal>, schedules: List<Schedule>, date: LocalDate, today: LocalDate, nowMinute: Int): Map<String, MealStatus> =
+    mealRows(meals, schedules).mapNotNull { row ->
+        val meal = row.meal ?: return@mapNotNull null
+        val status = effectiveStatus(meal, mealPassed(date, today, nowMinute, row.end))
+        if (status == MealStatus.PLANNED) null else row.slot to status
+    }.toMap()
 
 private val DISH_SEPARATORS = Regex("[、，,；;\\s和]+")
 

@@ -66,8 +66,14 @@ class MealLogicTest {
             Meal("晚餐", "面", MealStatus.MISSED), Meal("下午茶", "果", MealStatus.PLANNED),
         )
         val schedules = listOf(s(450, 480, "早餐"), s(900, 930, "下午茶"))
-        assertEquals(setOf("早餐", "晚餐"), settledSlots(meals, schedules, today, today, 600))
-        assertEquals(setOf("早餐", "午餐", "晚餐", "下午茶"), settledSlots(meals, emptyList(), today.minusDays(1), today, 0))
+        assertEquals(
+            mapOf("早餐" to MealStatus.EATEN, "晚餐" to MealStatus.MISSED),
+            settledSlots(meals, schedules, today, today, 600),
+        )
+        assertEquals(
+            mapOf("早餐" to MealStatus.EATEN, "午餐" to MealStatus.EATEN, "晚餐" to MealStatus.MISSED, "下午茶" to MealStatus.EATEN),
+            settledSlots(meals, emptyList(), today.minusDays(1), today, 0),
+        )
     }
 
     @Test

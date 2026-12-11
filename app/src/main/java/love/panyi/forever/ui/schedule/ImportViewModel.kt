@@ -63,8 +63,8 @@ data class ImportUiState(
     val mealPreview: WeekMealPlan? = null,
     /** 当前看的是 mealPreview.days 的第几天（下标）。 */
     val mealTab: Int = 0,
-    /** 每天（weekday）会被保留、不覆盖的餐次（已吃 / 没吃）。 */
-    val kept: Map<Int, Set<String>> = emptyMap(),
+    /** 每天（weekday）会被保留、不覆盖的餐次 → 它的推导状态（已吃 / 没吃）。 */
+    val kept: Map<Int, Map<String, MealStatus>> = emptyMap(),
     /** 预览里正在改菜品的一顿。 */
     val editingMeal: Meal? = null,
     val mealError: String? = null,
@@ -321,7 +321,7 @@ class ImportViewModel(
     // ---- 周食谱预览 ----
 
     /** 按当前数据算出每天会被保留的餐次（推导为已吃 / 没吃的）。 */
-    private suspend fun keptFor(plan: WeekMealPlan): Map<Int, Set<String>> {
+    private suspend fun keptFor(plan: WeekMealPlan): Map<Int, Map<String, MealStatus>> {
         val start = state.weekStart ?: return emptyMap()
         val dates = plan.days.keys.map { start.plusDays(it - 1L) }
         val meals = repository.observeMeals(dates).first()
@@ -331,7 +331,8 @@ class ImportViewModel(
         return plan.days.mapValues { (weekday, list) ->
             val date = start.plusDays(weekday - 1L)
             val settled = settledSlots(meals[date].orEmpty(), if (date == today) todaySchedules else emptyList(), date, today, now)
-            list.mapTo(mutableSetOf()) { it.slot }.intersect(settled)
+            val slots = list.map { it.slot }.toSet()
+            settled.filterKeys { it in slots }
         }
     }
 
@@ -396,7 +397,7 @@ class ImportViewModel(
             var written = 0
             for ((weekday, list) in plan.days) {
                 val date = start.plusDays(weekday - 1L)
-                val result = mergeImported(meals[date].orEmpty(), list, kept[weekday].orEmpty())
+                val result = mergeImported(meals[date].orEmpty(), list, kept[weekday].orEmpty().keys)
                 if (result.written.isNotEmpty()) repository.saveMeals(date, result.meals)
                 written += result.written.size
             }

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import love.panyi.forever.data.Meal
+import love.panyi.forever.data.MealStatus
 import love.panyi.forever.data.Profile
 import love.panyi.forever.data.WeekMealPlan
 import java.time.LocalDate
@@ -50,7 +51,7 @@ private val WEEKDAY_NAMES = listOf("周一", "周二", "周三", "周四", "周�
 internal fun MealImportPreview(
     plan: WeekMealPlan,
     tab: Int,
-    kept: Map<Int, Set<String>>,
+    kept: Map<Int, Map<String, MealStatus>>,
     weekStart: LocalDate?,
     profile: Profile?,
     onSelectTab: (Int) -> Unit,
@@ -63,7 +64,7 @@ internal fun MealImportPreview(
     val weekdays = plan.days.keys.toList()
     val weekday = weekdays.getOrNull(tab) ?: return
     val total = plan.days.values.sumOf { it.size }
-    val writable = plan.days.entries.sumOf { (wd, list) -> list.count { it.slot !in kept[wd].orEmpty() } }
+    val writable = plan.days.entries.sumOf { (wd, list) -> list.count { it.slot !in kept[wd].orEmpty().keys } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.surface) {
             Box(contentAlignment = Alignment.TopCenter) {
@@ -94,7 +95,7 @@ internal fun MealImportPreview(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(plan.days.getValue(weekday), key = { "${weekday}_${it.slot}" }) { meal ->
-                            PreviewMealCard(meal, kept = meal.slot in kept[weekday].orEmpty(), onClick = { onMealClick(meal.slot) })
+                            PreviewMealCard(meal, kept = kept[weekday]?.get(meal.slot), onClick = { onMealClick(meal.slot) })
                         }
                     }
                     HorizontalDivider()
@@ -109,25 +110,26 @@ internal fun MealImportPreview(
 }
 
 @Composable
-private fun PreviewMealCard(meal: Meal, kept: Boolean, onClick: () -> Unit) {
+/** [kept] 非 null：当天原有这顿（已吃 / 没吃），保留不覆盖。 */
+private fun PreviewMealCard(meal: Meal, kept: MealStatus?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(meal.slot, style = MaterialTheme.typography.bodyMedium, fontWeight = if (kept) FontWeight.Medium else FontWeight.Bold)
+                Text(meal.slot, style = MaterialTheme.typography.bodyMedium, fontWeight = if (kept != null) FontWeight.Medium else FontWeight.Bold)
                 Spacer(Modifier.width(6.dp))
-                Text(if (kept) "已吃 · 不覆盖" else "将写为已计划", style = MaterialTheme.typography.labelSmall)
+                Text(kept?.let { "${it.label} · 不覆盖" } ?: "将写为已计划", style = MaterialTheme.typography.labelSmall)
             }
             Text(
                 meal.dishes,
                 style = MaterialTheme.typography.bodyMedium,
-                textDecoration = if (kept) TextDecoration.LineThrough else null,
+                textDecoration = if (kept != null) TextDecoration.LineThrough else null,
             )
         }
     }
     // 会被保留的那顿不能改（改了也不会写入），不当按钮
-    if (kept) {
+    if (kept != null) {
         Surface(shape = shape, color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceVariant, content = content)
     } else {
         Surface(onClick = onClick, shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, content = content)

@@ -107,9 +107,18 @@ class ImportViewModelTest {
         val s = vm.uiState.value
         assertEquals(ImportMode.MEALS, s.mode)
         assertEquals(plan, s.mealPreview)
-        assertEquals(setOf("早餐"), s.kept[1])
-        assertEquals(emptySet<String>(), s.kept[3].orEmpty())
+        assertEquals(mapOf("早餐" to MealStatus.EATEN), s.kept[1])
+        assertEquals(emptyMap<String, MealStatus>(), s.kept[3].orEmpty())
         assertFalse(s.open)
+    }
+
+    @Test
+    fun keptCarriesMissedStatus() {
+        repo.meals[monday.plusDays(2)] = listOf(Meal("午餐", "", MealStatus.MISSED))
+        val vm = vm(FakeGenerator(plan))
+        vm.openMeals(monday)
+        vm.generate("本周食谱")
+        assertEquals(mapOf("午餐" to MealStatus.MISSED), vm.uiState.value.kept[3])
     }
 
     @Test
