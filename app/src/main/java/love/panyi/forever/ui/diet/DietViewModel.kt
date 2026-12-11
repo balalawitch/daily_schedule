@@ -43,7 +43,6 @@ data class DietUiState(
     val error: String? = null,
     /** 「同一顿饭也记给」的候选成员（打开面板时读取）。 */
     val others: List<Profile> = emptyList(),
-    val message: String? = null,
 ) {
     val today: LocalDate = LocalDate.now()
     val weekDates: List<LocalDate> = weekOf(date)
@@ -189,8 +188,6 @@ class DietViewModel(
         val meals = replace(state.meals, meal.copy(status = MealStatus.EATEN))
         viewModelScope.launch { repository.saveMeals(date, meals) }
     }
-
-    fun messageShown() = _uiState.update { it.copy(message = null) }
 
     private fun replace(list: List<Meal>, meal: Meal): List<Meal> =
         if (list.any { it.slot == meal.slot }) list.map { if (it.slot == meal.slot) meal else it } else list + meal
