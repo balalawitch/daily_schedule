@@ -103,7 +103,9 @@ internal fun MealSheet(
                             selected = status == s,
                             onClick = { status = s },
                             shape = SegmentedButtonDefaults.itemShape(i, STATUS_OPTIONS.size),
-                        ) { Text(s?.label ?: "待定") }
+                            // 不要勾选图标：360dp 屏每格只有 80dp，带图标「已计划」会折行
+                            icon = {},
+                        ) { Text(s?.label ?: "待定", maxLines = 1) }
                     }
                 }
             }
