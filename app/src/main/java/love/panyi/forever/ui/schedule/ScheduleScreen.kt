@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,7 +98,8 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     // 停在此刻时展开；一拖动列表就缩回时间轴里的一行
-    var expanded by remember(state.date) { mutableStateOf(true) }
+    // 换日期或切成员都回到展开态
+    var expanded by remember(state.date, state.activeProfileId) { mutableStateOf(true) }
 
     // 今天的时间轴：已过去的日程（过去的空档不显示）→ 此刻 → 后面全部
     val now = state.nowMinute
@@ -120,7 +122,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
         state.schedules.isEmpty() -> 0
         else -> lead + state.timeline.indexOfFirst { it is TimeBlock.Busy }
     }
-    LaunchedEffect(state.date, loaded) {
+    LaunchedEffect(state.date, state.activeProfileId, loaded) {
         if (loaded) listState.scrollToItem(anchorIndex)
     }
     LaunchedEffect(listState) {
@@ -165,6 +167,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
             block = block,
             backup = state.backups[block.start],
             done = s != null && state.isDone(s),
+            skipped = s != null && state.isSkipped(s),
             record = s?.let { state.records[it.id] },
             onClick = { openBlock(block) },
         )
@@ -174,15 +177,19 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     val nextText = next?.let { "${fromNow(it.start, now)}：${splitTitle(it.title).name}" } ?: "今天的安排都做完了"
     val fraction = current?.let { (now - it.start).toFloat() / (it.end - it.start) }
     val header: @Composable () -> Unit = {
-        WeekHeader(
-            date = state.date,
-            today = state.today,
-            onSelect = viewModel::selectDate,
-            onToday = viewModel::goToToday,
-            onPickDate = { pickingDate = true },
-            onImport = importViewModel::open,
-            onTemplates = viewModel::openTemplates,
-        )
+        // 成员行单独在日期行上方；放在 header 里，矮屏时一起随列表滚走
+        Column {
+            ProfileChip(state.activeProfile, onClick = viewModel::openProfiles)
+            WeekHeader(
+                date = state.date,
+                today = state.today,
+                onSelect = viewModel::selectDate,
+                onToday = viewModel::goToToday,
+                onPickDate = { pickingDate = true },
+                onImport = importViewModel::open,
+                onTemplates = viewModel::openTemplates,
+            )
+        }
     }
 
     Scaffold(
@@ -217,7 +224,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
 
                         items(before, key = { "b${it.start}" }) { row(it) }
                         if (showHint) item("hint") {
-                            DoneHint(progress.done.size, onClick = { scope.launch { listState.animateScrollToItem(0) } })
+                            DoneHint(before.size, onClick = { scope.launch { listState.animateScrollToItem(0) } })
                         }
                         item("now") {
                             if (expanded) {
@@ -227,6 +234,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
                                     freeBlock = freeBlock,
                                     backups = state.backups,
                                     onCompleteEarly = viewModel::completeEarly,
+                                    onSkip = viewModel::skip,
                                     onEditBackup = viewModel::editBackup,
                                     onShowDone = {
                                         expanded = false
@@ -307,7 +315,11 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
             error = state.scheduleError,
             onSave = viewModel::saveSchedule,
             onDelete = if (initial.id == 0L) null else viewModel::deleteSchedule,
-            onDismiss = viewModel::dismissDialog
+            onDismiss = viewModel::dismissDialog,
+            // 只给等待完成 / 进行中的日程：新建的、有记录的、已过的（含从「修改计划」进来的）都不显示
+            onSkip = if (initial.id != 0L && state.records[initial.id] == null && !state.isPassed(initial)) {
+                { viewModel.skip(initial) }
+            } else null,
         )
     }
 
@@ -324,8 +336,9 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
         RecordSheet(
             schedule = s,
             record = state.records[s.id],
+            passed = state.isPassed(s),
             onSave = viewModel::saveRecord,
-            onReopen = viewModel::reopenRecord,
+            onUnskip = if (state.isSkipped(s)) { { viewModel.unskip(s) } } else null,
             onEditPlan = { viewModel.editSchedule(s) },
             onDismiss = viewModel::dismissDialog,
         )
@@ -339,6 +352,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     }
 
     TemplateScreen(state, viewModel)
+    ProfileScreen(state, viewModel)
     ImportScreen(importViewModel, snackbar)
 }
 
@@ -485,7 +499,7 @@ private fun DoneHint(count: Int, onClick: () -> Unit) {
         val color = MaterialTheme.colorScheme.onSurfaceVariant
         Icon(LineIcons.ChevronUp, contentDescription = null, Modifier.size(14.dp), tint = color)
         Spacer(Modifier.width(4.dp))
-        Text("上划查看已完成的 $count 项", style = MaterialTheme.typography.labelMedium, color = color)
+        Text("上划查看之前的 $count 项", style = MaterialTheme.typography.labelMedium, color = color)
     }
 }
 
@@ -496,6 +510,7 @@ private fun NowCard(
     freeBlock: TimeBlock.Free?,
     backups: Map<Int, String>,
     onCompleteEarly: (Schedule) -> Unit,
+    onSkip: (Schedule) -> Unit,
     onEditBackup: (TimeBlock.Free) -> Unit,
     onShowDone: () -> Unit,
     onShowAll: () -> Unit,
@@ -566,8 +581,17 @@ private fun NowCard(
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge,
                     )
+                    OutlinedButton(
+                        onClick = { onSkip(current) },
+                        border = BorderStroke(1.dp, colors.onPrimary),
+                        // 窄屏上和「还剩」「提前完成」挤一行，收窄左右留白
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onPrimary),
+                    ) { Text("跳过") }
+                    Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { onCompleteEarly(current) },
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.onPrimary, contentColor = colors.primary),
                     ) { Text("提前完成") }
                 }
@@ -600,6 +624,7 @@ private fun NowCard(
             ) {
                 StatCell("已完成", progress.done.size, muted, Modifier.weight(1f), onShowDone)
                 StatCell("进行中", if (current != null) 1 else 0, muted, Modifier.weight(1f), null)
+                StatCell("已跳过", progress.skipped.size, muted, Modifier.weight(1f), null)
                 StatCell("还剩", progress.upcoming.size, muted, Modifier.weight(1f), onShowAll)
             }
         }
@@ -611,9 +636,9 @@ private fun StatCell(label: String, count: Int, muted: Color, modifier: Modifier
     Column(
         modifier
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = muted)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.Bottom) {
             Text("$count", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(" 项", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 3.dp))
@@ -806,7 +831,7 @@ private fun TitleLine(name: String, timed: Boolean, weight: FontWeight) {
 }
 
 @Composable
-internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true) {
+internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, skipped: Boolean = false, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val minutes = block.end - block.start
     Row(
@@ -825,7 +850,8 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
         val shape = RoundedCornerShape(12.dp)
         val blockModifier = Modifier.weight(1f)
         when {
-            block is TimeBlock.Busy && done -> DoneBlock(block.schedule, record, minutes, onClick, blockModifier)
+            // 已跳过也算 done（有记录），样式由 skipped 区分
+            block is TimeBlock.Busy && (done || skipped) -> DoneBlock(block.schedule, record, minutes, skipped, onClick, blockModifier)
 
             block is TimeBlock.Busy -> {
                 val parts = splitTitle(block.schedule.title)
@@ -905,19 +931,22 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
 }
 
 @Composable
-private fun DoneBlock(s: Schedule, record: ScheduleRecord?, minutes: Int, onClick: () -> Unit, modifier: Modifier) {
+private fun DoneBlock(s: Schedule, record: ScheduleRecord?, minutes: Int, skipped: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val parts = splitTitle(s.title)
     Surface(
         onClick = onClick,
         modifier = modifier.heightIn(min = 44.dp),
         shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceContainerHigh,
+        // 已跳过比已完成更淡，且不画 ✓
+        color = if (skipped) colors.surfaceContainer else colors.surfaceContainerHigh,
         contentColor = colors.onSurfaceVariant,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(LineIcons.Check, contentDescription = "已完成", Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
+            if (!skipped) {
+                Icon(LineIcons.Check, contentDescription = "已完成", Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+            }
             Column(
                 Modifier
                     .weight(1f)
@@ -930,7 +959,8 @@ private fun DoneBlock(s: Schedule, record: ScheduleRecord?, minutes: Int, onClic
                         Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
+                        color = if (skipped) colors.onSurfaceVariant else colors.onSurface,
+                        textDecoration = if (skipped) TextDecoration.LineThrough else null,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

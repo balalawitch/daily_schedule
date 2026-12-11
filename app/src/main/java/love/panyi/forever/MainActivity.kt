@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import love.panyi.forever.data.AiEngine
 import love.panyi.forever.data.AiSettingsStore
 import love.panyi.forever.data.CloudGenerator
+import love.panyi.forever.data.ProfileStore
 import love.panyi.forever.data.ScheduleStore
 import love.panyi.forever.ui.schedule.ImportViewModel
 import love.panyi.forever.ui.schedule.ScheduleScreen
@@ -18,12 +19,14 @@ import love.panyi.forever.ui.schedule.ScheduleViewModel
 import love.panyi.forever.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
-    // 两个 ViewModel 共用同一个 ScheduleStore，保证它们看到同一份内存状态
-    private val store by lazy { ScheduleStore(applicationContext) }
+    private val profileStore by lazy { ProfileStore(applicationContext) }
+
+    // 两个 ViewModel 共用同一个 ScheduleStore，保证它们看到同一份内存状态（也一起跟随成员切换）
+    private val store by lazy { ScheduleStore(applicationContext, profileStore.activeId()) }
 
     private val viewModel: ScheduleViewModel by viewModels {
         viewModelFactory {
-            initializer { ScheduleViewModel(createSavedStateHandle(), store) }
+            initializer { ScheduleViewModel(createSavedStateHandle(), store, profileStore) }
         }
     }
 

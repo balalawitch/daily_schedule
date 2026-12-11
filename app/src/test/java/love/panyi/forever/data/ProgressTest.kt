@@ -34,11 +34,44 @@ class ProgressTest {
     }
 
     @Test
-    fun undone_keepsPassedScheduleOutOfDone() {
-        val records = mapOf(tea.id to ScheduleRecord(Completion.UNDONE, tea.start, tea.end))
-        val p = dayProgress(day, records, h(16, 40))
+    fun skippedPast_goesToSkippedOnly() {
+        val p = dayProgress(day, mapOf(tea.id to ScheduleRecord(Completion.SKIPPED, tea.start, tea.end)), h(16, 40))
+        assertEquals(listOf(tea), p.skipped)
         assertTrue(p.done.isEmpty())
-        assertEquals(listOf(tea, chores, dinner), p.upcoming)
+        assertEquals(outdoor, p.current)
+        assertEquals(listOf(chores, dinner), p.upcoming)
+    }
+
+    @Test
+    fun skippedCurrent_leavesCurrent() {
+        val p = dayProgress(day, mapOf(outdoor.id to ScheduleRecord(Completion.SKIPPED, outdoor.start, outdoor.end)), h(16, 40))
+        assertEquals(listOf(outdoor), p.skipped)
+        assertEquals(listOf(tea), p.done)
+        assertNull(p.current)
+        assertEquals(listOf(chores, dinner), p.upcoming)
+    }
+
+    @Test
+    fun skippedFuture_leavesUpcoming() {
+        val p = dayProgress(day, mapOf(dinner.id to ScheduleRecord(Completion.SKIPPED, dinner.start, dinner.end)), h(16, 40))
+        assertEquals(listOf(dinner), p.skipped)
+        assertEquals(listOf(chores), p.upcoming)
+    }
+
+    @Test
+    fun unskip_fallsBackToTime() {
+        // 撤销跳过 = 删掉记录
+        val p = dayProgress(day, emptyMap(), h(16, 40))
+        assertTrue(p.skipped.isEmpty())
+        assertEquals(listOf(tea), p.done)
+        assertEquals(outdoor, p.current)
+    }
+
+    @Test
+    fun isSkipped_onlyForSkipped() {
+        assertTrue(isSkipped(ScheduleRecord(Completion.SKIPPED, 0, 10)))
+        assertFalse(isSkipped(ScheduleRecord(Completion.ON_TIME, 0, 10)))
+        assertFalse(isSkipped(null))
     }
 
     @Test
@@ -53,7 +86,7 @@ class ProgressTest {
         assertTrue(isDone(null, passed = true))
         assertFalse(isDone(null, passed = false))
         assertTrue(isDone(ScheduleRecord(Completion.SKIPPED, 0, 10), passed = false))
-        assertFalse(isDone(ScheduleRecord(Completion.UNDONE, 0, 10), passed = true))
+        assertTrue(isDone(ScheduleRecord(Completion.ON_TIME, 0, 10), passed = false))
     }
 
     @Test

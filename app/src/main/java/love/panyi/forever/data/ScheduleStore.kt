@@ -8,9 +8,13 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.time.LocalDate
 
-/** 按日期把日程、后备活动和完成记录以 JSON 存进 SharedPreferences。 */
-class ScheduleStore(context: Context) : ScheduleRepository {
-    private val prefs = context.getSharedPreferences("schedule", Context.MODE_PRIVATE)
+/** 按日期把日程、后备活动和完成记录以 JSON 存进 SharedPreferences；每个成员一个文件（见 [schedulePrefsName]）。 */
+class ScheduleStore(context: Context, profileId: String) : ScheduleRepository {
+    private val context = context.applicationContext
+    private var prefs = open(profileId)
+
+    private fun open(profileId: String) =
+        context.getSharedPreferences(schedulePrefsName(profileId), Context.MODE_PRIVATE)
 
     /** 每次写入 +1，驱动 observeDay 重新读取。 */
     private val version = MutableStateFlow(0)
@@ -38,26 +42,11 @@ class ScheduleStore(context: Context) : ScheduleRepository {
         version.update { it + 1 }
     }
 
-    private fun records(date: LocalDate): Map<Long, ScheduleRecord> {
-        val o = JSONObject(prefs.getString("r_$date", "{}")!!)
-        return o.keys().asSequence().associate {
-            val r = o.getJSONObject(it)
-            it.toLong() to ScheduleRecord(
-                Completion.valueOf(r.getString("status")), r.getInt("start"), r.getInt("end"), r.optString("note"),
-            )
-        }
-    }
+    private fun records(date: LocalDate): Map<Long, ScheduleRecord> =
+        recordsFromJson(prefs.getString("r_$date", "{}")!!)
 
     override suspend fun saveRecords(date: LocalDate, records: Map<Long, ScheduleRecord>) {
-        val o = JSONObject()
-        records.forEach { (id, r) ->
-            o.put(
-                id.toString(),
-                JSONObject().put("status", r.status.name).put("start", r.actualStart).put("end", r.actualEnd)
-                    .put("note", r.note),
-            )
-        }
-        prefs.edit().putString("r_$date", o.toString()).apply()
+        prefs.edit().putString("r_$date", recordsToJson(records)).apply()
         version.update { it + 1 }
     }
 
@@ -66,5 +55,16 @@ class ScheduleStore(context: Context) : ScheduleRepository {
 
     override suspend fun saveTemplates(templates: List<ScheduleTemplate>) {
         prefs.edit().putString("templates", templatesToJson(templates)).apply()
+    }
+
+    override fun switchTo(profileId: String) {
+        prefs = open(profileId)
+        version.update { it + 1 }
+    }
+
+    override fun deleteProfileData(profileId: String) {
+        // 先同步清空，刷掉还没落盘的 apply()，免得文件被重新写出来
+        open(profileId).edit().clear().commit()
+        context.deleteSharedPreferences(schedulePrefsName(profileId))
     }
 }

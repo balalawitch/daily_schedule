@@ -1,6 +1,6 @@
 # 第 1 期详细设计：多成员档案 + 日程状态升级
 
-日期：2026-12-09 状态：待主人审阅
+日期：2026-12-09 状态：已按第一轮审阅意见修订（2026-12-10），待主人确认
 上位文档：[总体路线图](2026-12-09-product-roadmap-design.md) §4 第 1 期
 
 ---
@@ -53,15 +53,16 @@ val PROFILE_EMOJIS = listOf("🙂","🐣","👧","👦","👩","👨","👵","�
 ```
 
 - `id`：默认成员固定为 `"default"`；新成员用创建时的 `System.currentTimeMillis().toString()`。
-- 名字校验（纯函数，可测）：去首尾空格后不能为空、不超过 10 个字符（按 code point 计，一个 emoji 算 1 个）、不能与其他成员重名（编辑自己时不算重名）。错误文案：「名字不能为空」「名字最多 10 个字」「已有同名成员」。
+- 名字校验（纯函数，可测）：去首尾空格后不能为空、不超过 10 个字符（按 code point 计；组合 emoji 如 👨‍👩‍👧 会算多个，可接受）、不能与其他成员重名（编辑自己时不算重名）。错误文案：「名字不能为空」「名字最多 10 个字」「已有同名成员」。
 
 ### 5.2 存储
 
-**`ProfileStore`（新，prefs 文件名 `profiles`）**
+**`ProfileRepository` 接口 + `ProfileStore` 实现（新，prefs 文件名 `profiles`）**
+- 照 `AiSettings` / `AiSettingsStore` 的做法：ViewModel 只依赖 `ProfileRepository` 接口（读成员列表与当前 id、保存列表、保存当前 id），不依赖 `ProfileStore`。
 - 键 `list`：成员数组 JSON `[{id,name,emoji}]`；键 `active`：当前成员 id。
-- JSON 读写抽成纯函数（放 `ScheduleJson.kt` 或同级新文件），便于 JVM 测试。
-- **首次读取时**若 `list` 不存在：写入 `[Profile("default","我","🙂")]`，`active = "default"`。新装用户与老用户走同一条路径；老用户的数据本来就在 `schedule` 文件里，自动归到「我」名下，**零迁移**。
-- 若 `active` 指向不存在的 id（异常数据），回落到列表第一个，并把修正后的值写回。
+- JSON 读写**以及下面两条兜底规则**都抽成纯函数（放 `ScheduleJson.kt` 或同级新文件），如 `resolveProfiles(listJson: String?, active: String?): Pair<List<Profile>, String>`；`ProfileStore` 只负责读写 prefs，并把修正后的结果写回。这样兜底规则能在 JVM 测试中覆盖。
+- **首次读取时**若 `list` 不存在：生成 `[Profile("default","我","🙂")]`，`active = "default"`。新装用户与老用户走同一条路径；老用户的数据本来就在 `schedule` 文件里，自动归到「我」名下，**零迁移**。
+- 若 `active` 指向不存在的 id（异常数据），回落到列表第一个。
 
 **`ScheduleStore`（改）**
 - prefs 文件名由成员决定：`default` → `"schedule"`（原文件），其他 → `"schedule_<id>"`。
@@ -69,6 +70,10 @@ val PROFILE_EMOJIS = listOf("🙂","🐣","👧","👦","👩","👨","👵","�
 - 新增 `deleteProfileData(profileId)`：先对该文件 `edit().clear().commit()`（同步刷掉尚未落盘的 `apply()`，避免文件被重新建出），再调用 `context.deleteSharedPreferences(文件名)`。
 - `templates` 键本就在各自文件里 → **模板天然按成员隔离**（主人已选定）。
 - `ScheduleRepository` 接口加上 `switchTo` / `deleteProfileData` 两个方法，ViewModel 仍只依赖接口。
+
+**「当前成员」的唯一入口**
+- 当前成员同时体现在 `ProfileStore.active`（持久化）与 `ScheduleStore` 内部的 prefs 引用（内存）两处。只允许 ViewModel 的一个方法（如 `switchProfile(id)`）同时修改两者，顺序固定为：先 `ScheduleStore.switchTo`，再保存 `active`。新增后自动切换、删除当前成员后的回落切换都走这个方法，界面其余地方不得直接调 `switchTo`。
+- `MainActivity` 先读 `ProfileStore` 得到当前成员 id，再用它构造 `ScheduleStore`。
 
 ### 5.3 界面
 
@@ -115,9 +120,10 @@ val PROFILE_EMOJIS = listOf("🙂","🐣","👧","👦","👩","👨","👵","�
 ### 6.2 纯逻辑改动（`data/Schedule.kt` 等）
 
 - `Completion.SKIPPED` 的 label：「没做」→「已跳过」。
-- **旧 `UNDONE` 兼容**：枚举值保留；读取记录时过滤掉 `UNDONE` 条目（视为无记录），下一次写入记录时自然清除。把记录 JSON 解析从 `ScheduleStore` 抽成纯函数 `recordsFromJson` / `recordsToJson`（与 `schedulesFromJson` 同处），以便测试；未知 status 字符串同样跳过而不崩溃。
+- **旧 `UNDONE` 兼容**：枚举值保留（只为能解析旧数据，新代码不再写入）；读取记录时把 `UNDONE` **转成 `SKIPPED`**（实际起止时间与备注照搬），下一次写入当天记录时自然落盘为 `SKIPPED`。理由：`UNDONE` 只能从补记面板产生，而补记面板只对已完成项打开，所以旧 `UNDONE` 几乎都是「时间已过、主人手动标了没做」；若过滤成无记录，会按时间重新自动打 ✓，违背本期目标。少数尚未到时间的项被转成已跳过，可一键「撤销跳过」。
+- 把记录 JSON 解析从 `ScheduleStore` 抽成纯函数 `recordsFromJson` / `recordsToJson`（与 `schedulesFromJson` 同处），以便测试；未知 status 字符串跳过该条而不崩溃。
 - `DayProgress` 增加 `skipped` 列表：`done` = 已完成（不含跳过）、`skipped` = 已跳过、`current` = 未完成未跳过中包含此刻的那条、`upcoming` = 其余。进行中的日程被跳过后自然离开 `current`，此刻卡切到空档或下一项。
-- 新增 `isSkipped(record)`；`isDone` 保持「无记录看时间、有记录即算处理过」的语义，供「此刻」分区使用。
+- 新增 `isSkipped(record)`；`isDone` 改为「无记录看时间、有记录即算处理过」（不再有 `UNDONE` 分支），供「此刻」分区与点击分流使用。时间轴渲染时须**先判 `isSkipped` 再判 `isDone`**，否则已跳过会画成已完成。
 
 ### 6.3 ViewModel 改动
 
@@ -133,21 +139,22 @@ val PROFILE_EMOJIS = listOf("🙂","🐣","👧","👦","👩","👨","👵","�
   - 其余：现有蓝卡不变。
 - **点击行为**：已完成 / 已跳过 → 补记面板；其余 → 编辑日程弹窗。
 - **编辑日程弹窗**：仅当该日程处于「等待完成 / 进行中」（无记录且未过）时，在「删除」旁增加「跳过」。新建日程、以及从补记面板点「修改计划」进入时不显示——否则会覆盖已有完成记录和备注；已完成项要改为跳过，用补记面板的「已跳过」chip。
-- **「此刻」卡**：进行中时在「提前完成」左侧增加「跳过」（描边样式，次要按钮）。统计栏改为四格：已完成 / 进行中 / 已跳过 / 还剩；「已跳过」格点击行为同「已完成」格（滚到顶部）。
+- **「此刻」卡**：进行中时在「提前完成」左侧增加「跳过」（描边样式，次要按钮）。统计栏改为四格：已完成 / 进行中 / 已跳过 / 还剩；「已跳过」格**不可点击**（同「进行中」格）——提前跳过的稍后日程位于此刻之后，滚到顶部看不到，不如不给点击。
 - **补记面板**：去掉「改回未完成」；记录为已跳过时，在「修改计划」左侧显示「撤销跳过」，标题标签显示「已跳过」而非「已完成」；完成情况 chips 为 按时完成 / 超时 / 提前结束 / 已跳过，可互相切换。
+  - 例外：已跳过且**还没到结束时间**的项（提前跳过的），不显示完成情况 chips 与实际时间，只保留「记一笔」和「撤销跳过」/「修改计划」——避免把还没发生的事标成已完成。
 - **「上划查看」提示**：N 取时间轴上此刻之前的条目数（即现有 `before` 列表长度，含已完成与已跳过；不用 `done + skipped`，否则会把今天稍后被跳过的项也算进去），文案改为「上划查看之前的 N 项」。
 
 ## 7. 测试
 
 **JVM 单元测试（必做）**
 - 成员名字校验：空、超长、重名、编辑自己不算重名。
-- 成员列表 JSON 往返；缺失时生成默认成员；`active` 无效时回落。
-- 记录 JSON：`UNDONE` 与未知 status 被过滤，其余往返一致。
+- 成员列表 JSON 往返；`resolveProfiles`：缺失时生成默认成员、`active` 无效时回落。
+- 记录 JSON：`UNDONE` 读成 `SKIPPED`（起止时间与备注保留）；未知 status 被跳过；其余往返一致。
 - `dayProgress`：跳过的过去项 / 进行中项 / 未来项分别进入 `skipped`，且不出现在 `done`、`current`、`upcoming`；撤销（删记录）后回到按时间判定的分组。
 - 更新现有 `ProgressTest` 中依赖 `UNDONE` 的两个用例。
 
 **真机 / 模拟器手动验收**
-- 用含旧数据的安装包覆盖升级：日程、记录、模板完整出现在「🙂 我」下；含旧 `UNDONE` 记录的日期正常打开。
+- 用含旧数据的安装包覆盖升级：日程、记录、模板完整出现在「🙂 我」下；含旧 `UNDONE` 记录的日期正常打开，对应项显示为「已跳过」。
 - 新增「宝宝」→ 自动切过去且为空白 → 套用内置模板 → 切回「我」数据不变 → 重启 App 仍停在上次的成员。
 - 删除非当前 / 当前成员；只剩 1 个成员时无删除入口。
 - 三处入口跳过与撤销；窄屏（360dp）顶部栏按钮不被挤掉。
@@ -158,6 +165,7 @@ val PROFILE_EMOJIS = listOf("🙂","🐣","👧","👦","👩","👨","👵","�
 - 成员面板、编辑面板拆成新文件（如 `ProfileSheets.kt`）还是并入现有文件。
 - 已跳过行的具体颜色取值（在现有主题色中挑选，需兼顾深色模式）。
 - 是否为 Store 切换补一个 instrumented test（`androidTest` 目录已存在）。
+- **必做**：实现完成后同步更新 `CLAUDE.md`——`isDone` / `UNDONE` 语义、删除 `reopenRecord`、`dayProgress` 新增 `skipped`、prefs 文件名规则（`schedule` / `schedule_<id>` / `profiles`）、`ProfileRepository`、架构树中的新文件。
 
 ## 9. 我替主人做的决定（请审阅时留意）
 
@@ -169,7 +177,10 @@ val PROFILE_EMOJIS = listOf("🙂","🐣","👧","👦","👩","👨","👵","�
 6. 新成员从空白开始，只能使用内置模板。
 7. 第 1 期不加 `dietNote`。
 8. 已跳过样式加标题划线。
-9. 旧 `UNDONE` 记录在读取时过滤，视为无记录。
+9. ~~旧 `UNDONE` 记录在读取时过滤~~ → 主人审阅后改为：旧 `UNDONE` 读成 `SKIPPED`。
 10. 「上划查看」提示改为「上划查看之前的 N 项」。
 11. 编辑弹窗的「跳过」只对等待完成 / 进行中的日程显示。
 12. 删除成员数据前先 `clear().commit()` 再删文件。
+13. 统计栏「已跳过」格不可点击。
+14. 提前跳过（还没到结束时间）的项，补记面板不显示完成情况 chips。
+15. 名字长度按 code point 计，不为组合 emoji 特殊处理。

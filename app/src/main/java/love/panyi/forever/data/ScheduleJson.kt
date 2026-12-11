@@ -24,6 +24,30 @@ fun schedulesFromJson(json: String): List<Schedule> {
 }
 
 /** 模板不存 id（无意义）；读出时 id 用 0 起的下标。 */
+/** 完成记录：日程 id -> {status, start, end, note}。 */
+fun recordsToJson(records: Map<Long, ScheduleRecord>): String {
+    val o = JSONObject()
+    records.forEach { (id, r) ->
+        o.put(
+            id.toString(),
+            JSONObject().put("status", r.status.name).put("start", r.actualStart).put("end", r.actualEnd).put("note", r.note),
+        )
+    }
+    return o.toString()
+}
+
+/** 旧数据的 UNDONE（手动改回未完成）读成 SKIPPED；不认识的 status 跳过该条。 */
+fun recordsFromJson(json: String): Map<Long, ScheduleRecord> {
+    val o = JSONObject(json)
+    return o.keys().asSequence().mapNotNull { key ->
+        val r = o.getJSONObject(key)
+        val name = r.getString("status")
+        val status = if (name == Completion.UNDONE.name) Completion.SKIPPED
+        else Completion.entries.firstOrNull { it.name == name } ?: return@mapNotNull null
+        key.toLong() to ScheduleRecord(status, r.getInt("start"), r.getInt("end"), r.optString("note"))
+    }.toMap()
+}
+
 fun templatesToJson(list: List<ScheduleTemplate>): String {
     val array = JSONArray()
     list.forEach { t ->

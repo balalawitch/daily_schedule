@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import love.panyi.forever.data.Completion
+import love.panyi.forever.data.DEFAULT_PROFILE_ID
+import love.panyi.forever.data.Profile
+import love.panyi.forever.data.ProfileRepository
+import love.panyi.forever.data.defaultEmoji
+import love.panyi.forever.data.profileNameError
 import love.panyi.forever.data.DAY_MINUTES
 import love.panyi.forever.data.DayData
 import love.panyi.forever.data.DayProgress
@@ -26,6 +31,7 @@ import love.panyi.forever.data.TimeBlock
 import love.panyi.forever.data.buildTimeline
 import love.panyi.forever.data.dayProgress
 import love.panyi.forever.data.isDone
+import love.panyi.forever.data.isSkipped
 import love.panyi.forever.data.validateSchedule
 import java.time.LocalDate
 import java.time.LocalTime
@@ -50,7 +56,15 @@ data class ScheduleUiState(
     val renameError: String? = null,
     /** 待显示的 Snackbar 文案。 */
     val message: String? = null,
+    val profiles: List<Profile> = emptyList(),
+    val activeProfileId: String = DEFAULT_PROFILE_ID,
+    /** 成员切换面板是否打开。 */
+    val profilesOpen: Boolean = false,
+    /** 正在新增 / 编辑的成员（id == "" 表示新增）。 */
+    val editingProfile: Profile? = null,
+    val profileError: String? = null,
 ) {
+    val activeProfile get() = profiles.firstOrNull { it.id == activeProfileId }
     val schedules get() = day?.schedules.orEmpty()
     val backups get() = day?.backups.orEmpty()
     val records get() = day?.records.orEmpty()
@@ -62,8 +76,12 @@ data class ScheduleUiState(
     val progress: DayProgress? = if (isToday) dayProgress(schedules, records, nowMinute) else null
 
     /** 比今天早的日期整天算已过去；今天按结束时间判断。 */
-    fun isDone(s: Schedule) =
-        isDone(records[s.id], date < today || (date == today && s.end <= nowMinute))
+    fun isPassed(s: Schedule) = date < today || (date == today && s.end <= nowMinute)
+
+    /** 已处理过（完成或跳过），或没有记录但时间已过。 */
+    fun isDone(s: Schedule) = isDone(records[s.id], isPassed(s))
+
+    fun isSkipped(s: Schedule) = isSkipped(records[s.id])
 }
 
 private const val KEY_DATE = "date"
@@ -73,11 +91,19 @@ private fun currentMinute() = LocalTime.now().let { it.hour * 60 + it.minute }
 class ScheduleViewModel(
     private val savedState: SavedStateHandle,
     private val repository: ScheduleRepository,
+    private val profileRepository: ProfileRepository,
 ) : ViewModel() {
 
     private val dateFlow = savedState.getStateFlow(KEY_DATE, LocalDate.now().toString())
 
-    private val _uiState = MutableStateFlow(ScheduleUiState(LocalDate.parse(dateFlow.value), currentMinute()))
+    private val _uiState = MutableStateFlow(
+        ScheduleUiState(
+            LocalDate.parse(dateFlow.value),
+            currentMinute(),
+            profiles = profileRepository.profiles(),
+            activeProfileId = profileRepository.activeId(),
+        )
+    )
     val uiState: StateFlow<ScheduleUiState> = _uiState.asStateFlow()
 
     private val state get() = _uiState.value
@@ -121,6 +147,7 @@ class ScheduleViewModel(
     }
 
     fun saveSchedule(s: Schedule) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val error = validateSchedule(s, state.schedules)
         if (error != null) {
             _uiState.update { it.copy(scheduleError = error) }
@@ -131,6 +158,7 @@ class ScheduleViewModel(
     }
 
     fun deleteSchedule() {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val id = state.editingSchedule?.id ?: return
         val date = state.date
         val records = state.records - id
@@ -145,6 +173,7 @@ class ScheduleViewModel(
     }
 
     fun saveBackup(text: String) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val block = state.editingBackup ?: return
         val date = state.date
         val backups = if (text.isBlank()) state.backups - block.start else state.backups + (block.start to text.trim())
@@ -162,14 +191,23 @@ class ScheduleViewModel(
         writeRecord(id, record.copy(note = record.note.trim()))
     }
 
-    /** 改回未完成：到点也不会再自动算完成。 */
-    fun reopenRecord() {
-        val s = state.editingRecord ?: return
+    /** 跳过：记为 SKIPPED，时间按计划。 */
+    fun skip(schedule: Schedule) {
         dismissDialog()
-        writeRecord(s.id, ScheduleRecord(Completion.UNDONE, s.start, s.end))
+        writeRecord(schedule.id, ScheduleRecord(Completion.SKIPPED, schedule.start, schedule.end))
+    }
+
+    /** 撤销跳过：删掉记录，状态按时间自然回落。 */
+    fun unskip(schedule: Schedule) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
+        val date = state.date
+        val records = state.records - schedule.id
+        dismissDialog()
+        viewModelScope.launch { repository.saveRecords(date, records) }
     }
 
     private fun writeRecord(id: Long, record: ScheduleRecord) {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val date = state.date
         val records = state.records + (id to record)
         viewModelScope.launch { repository.saveRecords(date, records) }
@@ -192,6 +230,7 @@ class ScheduleViewModel(
 
     /** 把预览中的模板整天替换到当前日期，完成记录一起清空（旧 id 已失效），后备活动不动。 */
     fun applyTemplate() {
+        if (state.day == null) return // 还没加载完：按空数据写会整天覆盖真实数据
         val template = previewing() ?: return
         val schedules = template.toSchedules(System.currentTimeMillis())
         if (anyOverlap(schedules)) {
@@ -236,6 +275,68 @@ class ScheduleViewModel(
     }
 
     fun messageShown() = _uiState.update { it.copy(message = null) }
+
+    fun openProfiles() = _uiState.update { it.copy(profilesOpen = true) }
+
+    fun closeProfiles() = _uiState.update { it.copy(profilesOpen = false, editingProfile = null, profileError = null) }
+
+    /**
+     * 切换成员的唯一入口：先把 day 置空（加载态，不残留上一个成员的数据），再换 Store 的文件，最后存 active。日期不变。
+     */
+    fun switchProfile(id: String) {
+        if (id == state.activeProfileId) return closeProfiles()
+        // 必须先置空再 switchTo：Main.immediate 下 switchTo 会同步触发 observeDay 重新发射，
+        // 新成员的数据要落在 null 之后，否则会被 null 盖掉、一直停在加载态
+        _uiState.update {
+            it.copy(activeProfileId = id, day = null, profilesOpen = false, editingProfile = null, profileError = null)
+        }
+        repository.switchTo(id)
+        profileRepository.saveActive(id)
+    }
+
+    fun newProfile() = _uiState.update {
+        it.copy(editingProfile = Profile("", "", defaultEmoji(it.profiles.map { p -> p.emoji })), profileError = null)
+    }
+
+    fun editProfile(p: Profile) = _uiState.update { it.copy(editingProfile = p, profileError = null) }
+
+    /** 回到切换面板。 */
+    fun cancelEditProfile() = _uiState.update { it.copy(editingProfile = null, profileError = null) }
+
+    /** 新增的成员保存后自动切过去；编辑的回到切换面板。 */
+    fun saveProfile(name: String, emoji: String) {
+        val editing = state.editingProfile ?: return
+        val others = state.profiles.filter { it.id != editing.id }
+        val error = profileNameError(name, others.map { it.name })
+        if (error != null) {
+            _uiState.update { it.copy(profileError = error) }
+            return
+        }
+        if (editing.id.isEmpty()) {
+            val p = Profile(System.currentTimeMillis().toString(), name.trim(), emoji)
+            writeProfiles(state.profiles + p)
+            switchProfile(p.id)
+        } else {
+            writeProfiles(state.profiles.map { if (it.id == editing.id) it.copy(name = name.trim(), emoji = emoji) else it })
+            cancelEditProfile()
+        }
+    }
+
+    /** 删除正在编辑的成员：先从列表移除并（若是当前成员）切走，最后才删文件，保证没有写入落到已删文件上。 */
+    fun deleteProfile() {
+        val target = state.editingProfile?.takeIf { it.id.isNotEmpty() } ?: return
+        if (state.profiles.size <= 1) return
+        val rest = state.profiles.filter { it.id != target.id }
+        writeProfiles(rest)
+        cancelEditProfile()
+        if (target.id == state.activeProfileId) switchProfile(rest.first().id)
+        repository.deleteProfileData(target.id)
+    }
+
+    private fun writeProfiles(list: List<Profile>) {
+        profileRepository.saveProfiles(list)
+        _uiState.update { it.copy(profiles = list) }
+    }
 
     private fun previewing() = state.previewIndex?.let { state.templates?.getOrNull(it) }
 
