@@ -33,12 +33,14 @@ import java.time.LocalDate
 /** 内存版 Store：按成员存餐食，用 version 驱动 observeMeals / observeDay。 */
 private class FakeRepo(private val loads: Boolean = true) : ScheduleRepository {
     val meals = mutableMapOf<String, MutableMap<LocalDate, List<Meal>>>()
+    /** 当前成员的日程（测试只用一个成员）。 */
+    val schedules = mutableMapOf<LocalDate, List<Schedule>>()
     var saves = 0
     private var profile = DEFAULT_PROFILE.id
     private val version = MutableStateFlow(0)
 
     override fun observeDay(date: LocalDate): Flow<DayData> =
-        version.map { DayData(emptyList(), emptyMap(), meals = meals[profile]?.get(date).orEmpty()) }
+        version.map { DayData(schedules[date].orEmpty(), emptyMap(), meals = meals[profile]?.get(date).orEmpty()) }
 
     override fun observeMeals(dates: List<LocalDate>): Flow<Map<LocalDate, List<Meal>>> =
         if (loads) version.map { dates.associateWith { meals[profile]?.get(it).orEmpty() } }
@@ -211,6 +213,19 @@ class DietViewModelTest {
         vm.editMeal("晚餐")
         vm.saveMeal("晚餐", MealStatus.EATEN, "面条", listOf("爱吃"), "好吃", listOf("17"))
         assertEquals(Meal("晚餐", "面条", MealStatus.EATEN), repo.meals.getValue("17").getValue(today).single())
+    }
+
+    @Test
+    fun todayKeepsPassedStatusWhenOtherDaySelected() {
+        val breakfast = Meal("早餐", "粥", MealStatus.PLANNED)
+        repo.meals["default"] = mutableMapOf(today to listOf(breakfast))
+        repo.schedules[today] = listOf(Schedule(1, 7 * 60, 7 * 60 + 30, "早餐"))
+        // 同一周里的另一天
+        val other = if (today.dayOfWeek == java.time.DayOfWeek.MONDAY) today.plusDays(1) else today.minusDays(1)
+        vm.show(other)
+        // 固定此刻为 10:00：今天早餐 07:30 已结束
+        val state = vm.uiState.value.copy(nowMinute = 10 * 60)
+        assertEquals(MealStatus.EATEN, state.weekStatus(today, breakfast))
     }
 
     @Test

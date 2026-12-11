@@ -37,6 +37,8 @@ data class DietUiState(
     val week: Map<LocalDate, List<Meal>>? = null,
     /** 选中日期的日程（用来给餐次配时间）。 */
     val schedules: List<Schedule> = emptyList(),
+    /** 今天的日程（今天在本周时才读），让周视图、星期条在选中别的日子时也能按结束时间推导今天的餐。 */
+    val todaySchedules: List<Schedule> = emptyList(),
     val editing: MealEdit? = null,
     val error: String? = null,
     /** 「同一顿饭也记给」的候选成员（打开面板时读取）。 */
@@ -53,9 +55,11 @@ data class DietUiState(
     fun statusOf(row: MealRow): MealStatus? =
         row.meal?.let { effectiveStatus(it, mealPassed(date, today, nowMinute, row.end)) }
 
-    /** 周视图里某天某一餐的推导状态：只有选中日期知道日程结束时间，其他日期按整天判断。 */
+    /** 周视图里某天某一餐的推导状态：今天按匹配日程的结束时间，其他日期按整天判断。 */
     fun weekStatus(day: LocalDate, meal: Meal): MealStatus {
-        val end = if (day == date) rows.firstOrNull { it.slot == meal.slot }?.end else null
+        val end = if (day == today) {
+            mealRows(week?.get(today).orEmpty(), todaySchedules).firstOrNull { it.slot == meal.slot }?.end
+        } else null
         return effectiveStatus(meal, mealPassed(day, today, nowMinute, end))
     }
 }
@@ -80,6 +84,7 @@ class DietViewModel(
 
     private var weekJob: Job? = null
     private var dayJob: Job? = null
+    private var todayJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -98,6 +103,14 @@ class DietViewModel(
             weekJob?.cancel()
             weekJob = viewModelScope.launch {
                 repository.observeMeals(weekOf(date)).collect { w -> _uiState.update { it.copy(week = w) } }
+            }
+            todayJob?.cancel()
+            _uiState.update { it.copy(todaySchedules = emptyList()) }
+            val today = LocalDate.now()
+            if (today in weekOf(date)) {
+                todayJob = viewModelScope.launch {
+                    repository.observeDay(today).collect { d -> _uiState.update { it.copy(todaySchedules = d.schedules) } }
+                }
             }
         }
         dayJob?.cancel()
