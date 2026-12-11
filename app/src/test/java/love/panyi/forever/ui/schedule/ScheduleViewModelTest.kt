@@ -15,6 +15,8 @@ import kotlinx.coroutines.test.setMain
 import love.panyi.forever.data.Completion
 import love.panyi.forever.data.DEFAULT_PROFILE
 import love.panyi.forever.data.DayData
+import love.panyi.forever.data.Meal
+import love.panyi.forever.data.MealStatus
 import love.panyi.forever.data.Profile
 import love.panyi.forever.data.ProfileRepository
 import love.panyi.forever.data.Schedule
@@ -39,7 +41,7 @@ private class FakeScheduleRepository(private val loads: Boolean = true) : Schedu
     private val version = MutableStateFlow(0)
 
     override fun observeDay(date: LocalDate): Flow<DayData> =
-        if (loads) version.map { DayData(schedules[profile]?.get(date).orEmpty(), emptyMap(), records[date].orEmpty()) }
+        if (loads) version.map { DayData(schedules[profile]?.get(date).orEmpty(), emptyMap(), records[date].orEmpty(), meals[profile]?.get(date).orEmpty()) }
         else flow { awaitCancellation() }
 
     override suspend fun saveSchedules(date: LocalDate, schedules: List<Schedule>) {
@@ -56,6 +58,22 @@ private class FakeScheduleRepository(private val loads: Boolean = true) : Schedu
         calls += "saveRecords"
         this.records[date] = records
         version.update { it + 1 }
+    }
+
+    val meals = mutableMapOf<String, MutableMap<LocalDate, List<Meal>>>()
+
+    override fun observeMeals(dates: List<LocalDate>): Flow<Map<LocalDate, List<Meal>>> =
+        version.map { dates.associateWith { meals[profile]?.get(it).orEmpty() } }
+
+    override suspend fun saveMeals(date: LocalDate, meals: List<Meal>) {
+        this.meals.getOrPut(profile) { mutableMapOf() }[date] = meals
+        version.update { it + 1 }
+    }
+
+    override suspend fun loadMealsOf(profileId: String, date: LocalDate) = meals[profileId]?.get(date).orEmpty()
+
+    override suspend fun saveMealsOf(profileId: String, date: LocalDate, meals: List<Meal>) {
+        this.meals.getOrPut(profileId) { mutableMapOf() }[date] = meals
     }
 
     override suspend fun loadTemplates(): List<ScheduleTemplate> = emptyList()
@@ -141,6 +159,27 @@ class ScheduleViewModelTest {
         vm.applyTemplate()
 
         assertTrue(repo.calls.isEmpty())
+    }
+
+    @Test
+    fun mealOfLinksEarliestMatchingSchedule() {
+        val breakfast = Schedule(1, 1, 2, "⏰ 早餐 · 坐餐桌")
+        val second = Schedule(2, 3, 4, "吃早饭")
+        val brush = Schedule(3, 5, 6, "刷牙 · 吃完早餐再刷")
+        val dinner = Schedule(4, 7, 8, "晚餐")
+        val meal = Meal("早餐", "粥", MealStatus.PLANNED, source = "食谱")
+        val repo = FakeScheduleRepository().apply {
+            schedules[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(breakfast, second, brush, dinner))
+            meals[DEFAULT_PROFILE.id] = mutableMapOf(today to listOf(meal))
+        }
+        // 固定此刻为 00:03，不依赖运行测试的时间（00:00–00:01 跑会失败）
+        val state = viewModel(repo).uiState.value.copy(nowMinute = 3)
+
+        // 00:02 已结束：今天按匹配日程的结束时间推导为已吃
+        assertEquals(MealLink("早餐", meal, MealStatus.EATEN), state.mealOf(breakfast))
+        assertNull(state.mealOf(second))
+        assertNull(state.mealOf(brush))
+        assertEquals(MealLink("晚餐", null, null), state.mealOf(dinner))
     }
 
     @Test

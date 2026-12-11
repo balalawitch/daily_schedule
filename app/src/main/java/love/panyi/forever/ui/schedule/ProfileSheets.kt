@@ -121,6 +121,7 @@ private fun ProfileListSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surfaceContainerLow,
     ) {
+        // 成员多或手机横屏时面板放不下，要能滚动
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -253,7 +254,7 @@ private fun ProfileEditSheet(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除「${initial.name}」？") },
-            text = { Text("${initial.name} 的全部日程、完成记录、后备活动和自定义模板都会被删除，无法恢复。") },
+            text = { Text("${initial.name} 的全部日程、完成记录、后备活动、自定义模板和饮食记录都会被删除，无法恢复。") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import love.panyi.forever.data.Completion
 import love.panyi.forever.data.DayProgress
+import love.panyi.forever.data.MealStatus
 import love.panyi.forever.data.Schedule
 import love.panyi.forever.data.ScheduleRecord
 import love.panyi.forever.data.TimeBlock
@@ -88,7 +89,12 @@ private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewModel) {
+fun ScheduleScreen(
+    viewModel: ScheduleViewModel,
+    importViewModel: ImportViewModel,
+    snackbar: SnackbarHostState,
+    onOpenDiet: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val loaded = state.day != null
     // 今天且有日程时才有此刻卡
@@ -96,7 +102,6 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     var pickingDate by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     // 停在此刻时展开；一拖动列表就缩回时间轴里的一行
     // 换日期或切成员都回到展开态
     var expanded by remember(state.date, state.activeProfileId) { mutableStateOf(true) }
@@ -122,6 +127,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
         state.schedules.isEmpty() -> 0
         else -> lead + state.timeline.indexOfFirst { it is TimeBlock.Busy }
     }
+    // 切换成员也要重新滚：switchTo 同步换数据，界面看不到 day == null，不能只靠 loaded 变化
     LaunchedEffect(state.date, state.activeProfileId, loaded) {
         if (loaded) listState.scrollToItem(anchorIndex)
     }
@@ -170,6 +176,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
             skipped = s != null && state.isSkipped(s),
             record = s?.let { state.records[it.id] },
             onClick = { openBlock(block) },
+            meal = s?.let { state.mealOf(it) },
         )
     }
 
@@ -193,6 +200,7 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     }
 
     Scaffold(
+        // Snackbar 挂在这一层（外壳只在饮食 Tab 挂），Scaffold 才会把它排在新建按钮上方
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(
@@ -244,6 +252,8 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
                                         expanded = false
                                         scope.launch { listState.animateScrollToItem(lead + before.size + 1) }
                                     },
+                                    meal = current?.let { state.mealOf(it) },
+                                    onOpenMeal = onOpenDiet,
                                 )
                             } else {
                                 NowInlineRow(
@@ -352,8 +362,6 @@ fun ScheduleScreen(viewModel: ScheduleViewModel, importViewModel: ImportViewMode
     }
 
     TemplateScreen(state, viewModel)
-    ProfileScreen(state, viewModel)
-    ImportScreen(importViewModel, snackbar)
 }
 
 /** 时长：35 分钟 / 1 小时 / 7 小时 35 分钟。 */
@@ -514,6 +522,8 @@ private fun NowCard(
     onEditBackup: (TimeBlock.Free) -> Unit,
     onShowDone: () -> Unit,
     onShowAll: () -> Unit,
+    meal: MealLink? = null,
+    onOpenMeal: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onPrimary.copy(alpha = 0.82f)
@@ -546,6 +556,32 @@ private fun NowCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(parts.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     parts.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+                    // 这顿饭已经记了：显示菜单卡，点它去饮食页
+                    val m = meal?.meal
+                    if (m != null) {
+                        Surface(
+                            onClick = onOpenMeal,
+                            modifier = Modifier.padding(top = 6.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.onPrimary.copy(alpha = 0.14f),
+                            contentColor = colors.onPrimary,
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(LineIcons.Bowl, contentDescription = null, Modifier.size(22.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(m.dishes.ifEmpty { meal.slot }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    val label = meal.status?.label.orEmpty()
+                                    Text(
+                                        if (m.source.isNotEmpty() && meal.status == MealStatus.PLANNED) "$label · ${m.source}" else label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = muted,
+                                    )
+                                }
+                                Icon(LineIcons.ChevronRight, contentDescription = "去饮食页", Modifier.size(18.dp), tint = muted)
+                            }
+                        }
+                    }
                     if (current.description.isNotEmpty()) {
                         // 说明默认只显示 4 行，点击展开 / 收起
                         var expanded by remember(current.id) { mutableStateOf(false) }
@@ -798,7 +834,7 @@ private fun FloatingNow(
 
 /** 行内的操作提示，样式像文字按钮；点击由整行处理，读屏时只有一个焦点。 */
 @Composable
-private fun ActionHint(text: String) {
+internal fun ActionHint(text: String) {
     Text(
         text,
         Modifier.padding(horizontal = 12.dp),
@@ -831,7 +867,7 @@ private fun TitleLine(name: String, timed: Boolean, weight: FontWeight) {
 }
 
 @Composable
-internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, skipped: Boolean = false, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true) {
+internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: ScheduleRecord?, skipped: Boolean = false, onClick: () -> Unit, readOnly: Boolean = false, showDescription: Boolean = false, clickable: Boolean = true, meal: MealLink? = null) {
     val colors = MaterialTheme.colorScheme
     val minutes = block.end - block.start
     Row(
@@ -867,6 +903,21 @@ internal fun TimeRow(block: TimeBlock, backup: String?, done: Boolean, record: S
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            // 餐点行：标题下显示这顿吃什么（只显示，点整行仍是编辑日程）
+                            meal?.let { link ->
+                                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(LineIcons.Bowl, contentDescription = null, Modifier.size(14.dp), tint = colors.onPrimaryContainer.copy(alpha = 0.8f))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        // 「没吃」可以不写菜：没菜时显示状态，没记录才是「还没定」
+                                        link.meal?.dishes?.takeIf { it.isNotEmpty() } ?: link.status?.label ?: "还没定吃什么",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             if (showDescription && block.schedule.description.isNotBlank()) {
                                 Text(
