@@ -97,12 +97,14 @@ internal fun MealSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("状态", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                // 加一餐时「待定」没有意义（还没有这一餐），不给选
+                val options = if (edit.isNew) STATUS_OPTIONS.filterNotNull() else STATUS_OPTIONS
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    STATUS_OPTIONS.forEachIndexed { i, s ->
+                    options.forEachIndexed { i, s ->
                         SegmentedButton(
                             selected = status == s,
                             onClick = { status = s },
-                            shape = SegmentedButtonDefaults.itemShape(i, STATUS_OPTIONS.size),
+                            shape = SegmentedButtonDefaults.itemShape(i, options.size),
                             // 不要勾选图标：360dp 屏每格只有 80dp，带图标「已计划」会折行
                             icon = {},
                         ) { Text(s?.label ?: "待定", maxLines = 1) }
